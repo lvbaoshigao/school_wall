@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -115,7 +116,7 @@ async function submit() {
 
       <div class="form-actions">
         <button class="btn btn-primary" :disabled="loading || !title.trim()" @click="submit">
-          {{ loading ? '创建中...' : '创建投票' }}
+          <LoadingIndicator v-if="loading" :size="18" decorative />{{ loading ? '创建中...' : '创建投票' }}
         </button>
         <button class="btn btn-secondary" @click="router.push('/votes')">取消</button>
       </div>

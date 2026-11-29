@@ -3,6 +3,8 @@ import { computed, ref, onScopeDispose } from 'vue'
 import api, { getSessionToken, subscribeSessionChange, getApiErrorMessage, readStorage, writeStorage } from '../api'
 import { useUserStore } from './user'
 import { useWallStore } from './wall'
+import { ACCENTS, normalizeAccent, resolveAccent } from '../utils/accent'
+export { ACCENTS } from '../utils/accent'
 
 // 导航栏选项卡定义（前端唯一来源，与后端 DEFAULT_NAV_PREFS 保持一致）
 // icon 为 components/Icon.vue 的图标名；顶栏按钮只显示文字，图标仅用于设置页的列表标识
@@ -50,7 +52,7 @@ export const PREF_SCHEMA = {
   always_focus_ring: { type: 'bool', def: false, group: 'appearance' },
   disable_blur: { type: 'bool', def: false, group: 'appearance' },
   liquid_glass: { type: 'bool', def: true, group: 'appearance' },
-  accent: { type: 'enum', values: ['indigo', 'teal', 'forest', 'amber', 'rose', 'slate'], def: 'teal', group: 'appearance' },
+  accent: { type: 'accent', values: ['indigo', 'teal', 'forest', 'amber', 'rose', 'slate'], def: 'teal', group: 'appearance' },
   theme_mode: { type: 'enum', values: ['system', 'light', 'dark'], def: 'system', group: 'appearance' },
   wallpaper_enabled: { type: 'bool', def: true, group: 'appearance' },
   wallpaper_source: { type: 'enum', values: ['bing', 'local'], def: 'bing', group: 'appearance' },
@@ -60,15 +62,6 @@ export const PREF_SCHEMA = {
   chat_poll_interval: { type: 'enum', values: ['10', '20', '30', '60'], def: '20', group: 'chat' },
 }
 
-// 保留品牌主题色；主操作单独使用满足白字 AA 对比度的同色系填充。
-export const ACCENTS = [
-  { key: 'indigo', label: '靛蓝', c1: '#7183f0', c2: '#5a68d8', shadow: '72, 92, 210', button: '#5265c4', buttonHover: '#4555ab' },
-  { key: 'teal',   label: '青碧', c1: '#397d72', c2: '#2d655c', shadow: '36, 96, 86', button: '#397d72', buttonHover: '#2d655c' },
-  { key: 'forest', label: '松绿', c1: '#5cb073', c2: '#438c59', shadow: '48, 110, 70', button: '#327845', buttonHover: '#296339' },
-  { key: 'amber',  label: '琥珀', c1: '#e0a34a', c2: '#c4832f', shadow: '150, 100, 30', button: '#8a5b16', buttonHover: '#734b12' },
-  { key: 'rose',   label: '绛红', c1: '#e0708a', c2: '#c4526e', shadow: '150, 55, 80', button: '#ad3e5d', buttonHover: '#91344e' },
-  { key: 'slate',  label: '石墨', c1: '#7c8794', c2: '#5f6a77', shadow: '70, 80, 92', button: '#586574', buttonHover: '#475361' },
-]
 
 const DEFAULT_NAV = NAV_ITEMS.reduce((acc, item) => { acc[item.key] = !['votes', 'treehole', 'bookmarks', 'help'].includes(item.key); return acc }, {})
 const DEFAULT_TOOLS = { theme: true, wallpaper: true }
@@ -79,6 +72,11 @@ export const PREFERENCE_SCHEMA = {
 }
 export const PREFERENCE_GROUPS = ['appearance', 'reading', 'publishing', 'chat', 'notifications', 'navigation']
 
+function normalizePreference(spec, value) {
+  if (spec.type === 'accent') return normalizeAccent(value)
+  if (spec.type === 'bool') return typeof value === 'boolean' ? value : null
+  return spec.values.includes(value) ? value : null
+}
 function plainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 }
@@ -88,8 +86,9 @@ export function validatePreferencePatch(input) {
   for (const [key, value] of Object.entries(input)) {
     if (!Object.hasOwn(PREFERENCE_SCHEMA, key)) throw new Error('包含不支持的偏好：' + key)
     const spec = PREFERENCE_SCHEMA[key]
-    if ((spec.type === 'bool' && typeof value !== 'boolean') || (spec.type === 'enum' && !spec.values.includes(value))) throw new Error('偏好值无效：' + key)
-    patch[key] = value
+    const normalized = normalizePreference(spec, value)
+    if (normalized === null) throw new Error('偏好值无效：' + key)
+    patch[key] = normalized
   }
   return patch
 }
@@ -127,7 +126,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const userStore = useUserStore()
   const wallStore = useWallStore()
   const visibleNav = computed(() => NAV_ITEMS.filter(item => nav.value[item.key] && (!item.requireTreeHole || wallStore.canHere('wall.tree_hole'))))
-  const accent = computed(() => ACCENTS.find(item => item.key === prefs.value.accent) || ACCENTS.find(item => item.key === 'teal'))
+  const accent = computed(() => resolveAccent(prefs.value.accent))
   let loadPromise = null
   let saveQueue = Promise.resolve()
   let settingsRevision = 0
@@ -143,8 +142,9 @@ export const useSettingsStore = defineStore('settings', () => {
     el.dataset.focusRing = p.always_focus_ring ? 'always' : 'auto'
     el.dataset.blur = p.disable_blur ? 'off' : 'on'
     el.dataset.liquidGlass = p.liquid_glass ? 'on' : 'off'
-    el.style.setProperty('--accent-1', accent.value.c1)
-    el.style.setProperty('--accent-2', accent.value.c2)
+    el.style.setProperty('--accent-source', accent.value.source)
+    el.style.setProperty('--accent-dark', accent.value.dark)
+    el.style.setProperty('--accent-light-mode', accent.value.light)
     el.style.setProperty('--accent-shadow-rgb', accent.value.shadow)
     el.style.setProperty('--btn-fill', accent.value.button)
     el.style.setProperty('--btn-fill-hover', accent.value.buttonHover)
@@ -168,7 +168,7 @@ export const useSettingsStore = defineStore('settings', () => {
     const valid = {}
     for (const [key, spec] of Object.entries(PREFERENCE_SCHEMA)) {
       const value = data?.[key]
-      valid[key] = (spec.type === 'bool' && typeof value === 'boolean') || (spec.type === 'enum' && spec.values.includes(value)) ? value : spec.def
+      valid[key] = normalizePreference(spec, value) ?? spec.def
     }
     applyPatch(valid)
   }
@@ -237,7 +237,7 @@ export const useSettingsStore = defineStore('settings', () => {
         for (const key of Object.keys(patch)) {
           const value = res?.data?.prefs?.[key]
           const spec = PREFERENCE_SCHEMA[key]
-          normalized[key] = (spec.type === 'bool' && typeof value === 'boolean') || (spec.type === 'enum' && spec.values.includes(value)) ? value : patch[key]
+          normalized[key] = normalizePreference(spec, value) ?? patch[key]
         }
         applyPatch(normalized, true)
         lastSavedAt.value = Date.now()

@@ -18,14 +18,26 @@ function clearSessionCookie(req, res) {
   res.clearCookie(COOKIE_NAME, cookieOptions(req));
 }
 
+// Only the current, explicit optional preference permits a durable browser credential.
+function persistentLoginAllowed(req) {
+  return req.get('X-Cookie-Consent') === 'v1:persistent';
+}
+
+function writeSessionCookie(req, res, token, expiresAt, persistent) {
+  res.setHeader('Cache-Control', 'no-store');
+  const options = cookieOptions(req);
+  if (persistent) options.maxAge = Math.max(0, expiresAt - Math.floor(Date.now() / 1000)) * 1000;
+  // Omitting Max-Age/Expires replaces an existing persistent cookie with a session cookie.
+  res.cookie(COOKIE_NAME, token, options);
+}
+
 function setSessionCookie(req, res, user) {
   // A temporary database must never mint a reusable persistent credential.
   if (req.db?.temporarySecret) return clearSessionCookie(req, res);
   const token = jwt.sign({ id: user.id, tv: user.token_version || 0, username: user.username }, SECRET, {
     algorithm: 'HS256', audience: AUDIENCE, expiresIn: LIFETIME_SECONDS,
   });
-  res.setHeader('Cache-Control', 'no-store');
-  res.cookie(COOKIE_NAME, token, { ...cookieOptions(req), maxAge: LIFETIME_SECONDS * 1000 });
+  writeSessionCookie(req, res, token, jwt.decode(token).exp, persistentLoginAllowed(req));
 }
 
 function checkOrigin(req, res, next) {
@@ -79,7 +91,8 @@ function readSession(req) {
   const user = req.db.prepare('SELECT id, username, role, status, token_version FROM users WHERE id = ?').get(claims.id);
   if (!user || !['active', 'banned'].includes(user.status) || user.username !== claims.username ||
       (user.token_version || 0) !== claims.tv) return null;
-  return { user, expiresAt: claims.exp };
+  return { user, expiresAt: claims.exp, token: values[0] };
 }
 
-module.exports = { setSessionCookie, clearSessionCookie, sessionCsrf, jsonSessionCsrf, readSession };
+module.exports = { setSessionCookie, clearSessionCookie, sessionCsrf, jsonSessionCsrf, readSession,
+  persistentLoginAllowed, writeSessionCookie };

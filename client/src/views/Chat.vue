@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import api, { getSessionToken, getApiErrorMessage } from '../api'
@@ -10,8 +11,9 @@ import { useToast } from '../composables/useToast'
 import { createSocialScope, pollMilliseconds } from '../components/chat-social/socialState'
 import Icon from '../components/Icon.vue'
 import AvatarIcon from '../components/AvatarIcon.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
+import WallSelect from '../components/WallSelect.vue'
 
 const router = useRouter()
 const toast = useToast()
@@ -211,11 +213,11 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
     <section v-if="activeTab === 'recent'" aria-label="最近私聊会话" :aria-busy="summariesLoading || loadingMore">
       <div class="conversation-tools">
         <label class="conversation-search"><span>搜索最近会话</span><input v-model="query" type="search" maxlength="100" placeholder="姓名或最后一条消息" /></label>
-        <label class="conversation-sort"><span>排序</span><select v-model="conversationSort"><option value="activity">最近消息</option><option value="unread">未读优先</option><option value="opened">最近打开</option></select></label>
+        <label class="conversation-sort"><span>排序</span><WallSelect v-model="conversationSort" :options="[{ value: 'activity', label: '最近消息' }, { value: 'unread', label: '未读优先' }, { value: 'opened', label: '最近打开' }]" /></label>
         <button class="btn btn-secondary" :disabled="summariesLoading || loadingMore" @click="loadConversations()">刷新</button>
       </div>
       <p class="search-note text-muted">搜索仅匹配已加载的 {{ conversations.length }} 个会话<span v-if="hasMore">，可在下方加载更多</span>。</p>
-      <div v-if="summariesLoading" class="skeleton-wrap" role="status" aria-label="正在加载最近会话"><SkeletonCard v-for="i in 3" :key="i" :lines="1" /></div>
+      <LoadingState v-if="summariesLoading" label="正在加载最近会话…" />
       <p v-if="summariesError" class="state-error" role="alert">{{ summariesError }} <button class="btn btn-secondary btn-sm" @click="loadConversations()">重试</button></p>
       <div v-if="!summariesLoading && visibleConversations.length === 0 && !summariesError" class="empty-state"><Icon name="message" :size="32" /><p>{{ query.trim() ? '已加载的会话中没有匹配结果' : '还没有最近会话' }}</p><button v-if="!query.trim()" class="btn btn-secondary" @click="activeTab = 'friends'">从好友开始聊天</button></div>
       <ul v-if="!summariesLoading && visibleConversations.length" class="conversation-list">
@@ -226,12 +228,10 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
           </button>
         </li>
       </ul>
-      <div v-if="hasMore && !summariesLoading" class="load-more"><button class="btn btn-secondary" :disabled="loadingMore" @click="loadConversations(true)">{{ loadingMore ? '正在加载…' : '加载更多会话' }}</button></div>
+      <div v-if="hasMore && !summariesLoading" class="load-more"><button class="btn btn-secondary" :disabled="loadingMore" @click="loadConversations(true)"><LoadingIndicator v-if="loadingMore" :size="18" decorative />{{ loadingMore ? '正在加载…' : '加载更多会话' }}</button></div>
     </section>
     <section v-else aria-label="好友与好友请求">
-    <div v-if="loading" class="skeleton-wrap" aria-busy="true" aria-label="正在加载好友">
-      <SkeletonCard v-for="i in 3" :key="i" :lines="1" />
-    </div>
+    <LoadingState v-if="loading" label="正在加载好友…" />
 
     <p v-else-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="loadFriends">重试</button></p>
     <template v-else>
@@ -339,7 +339,6 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
 
 h2 { font-size: 1.5rem; margin-bottom: 20px; }
 
-.skeleton-wrap { display: flex; flex-direction: column; gap: var(--space-3); }
 
 /* 搜索/发现好友入口 */
 .find-bar {
@@ -556,7 +555,7 @@ h2 { font-size: 1.5rem; margin-bottom: 20px; }
 .conversation-tools label { display: grid; gap: var(--space-2); min-width: 0; font-size: var(--font-sm); color: var(--text-secondary); }
 .conversation-search { flex: 1 1 14rem; }
 .conversation-sort { flex: 0 1 9rem; }
-.conversation-tools input, .conversation-tools select { min-width: 0; width: 100%; }
+.conversation-tools input, .conversation-tools .wall-select { min-width: 0; width: 100%; }
 .search-note { font-size: var(--font-xs); margin: var(--space-3) 0 var(--space-4); line-height: 1.7; }
 .conversation-list { list-style: none; padding: 0; display: grid; gap: var(--space-2); }
 .conversation-row { display: flex; gap: var(--space-4); align-items: center; width: 100%; padding: var(--space-5); border-radius: var(--radius-md); color: var(--text-primary); text-align: left; cursor: pointer; }

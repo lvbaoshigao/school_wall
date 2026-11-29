@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -142,7 +143,7 @@ function backToWalls() {
         <p id="appeal-help" class="text-muted">请说明情况，最多1000字。每10分钟可提交一次。</p>
         <textarea id="ban-appeal" aria-describedby="appeal-help" required v-model="appealText" placeholder="请详细说明申诉理由..." rows="3" maxlength="1000" class="appeal-input"></textarea>
         <button type="submit" class="btn btn-primary btn-sm" :disabled="!appealText.trim() || appealing">
-          {{ appealing ? '提交中...' : '提交申诉' }}
+          <LoadingIndicator v-if="appealing" :size="18" decorative />{{ appealing ? '提交中...' : '提交申诉' }}
         </button>
       </form>
       <p v-else-if="appealSent" class="ok-msg" role="status">申诉已提交，请等待管理员处理。</p>
@@ -229,7 +230,6 @@ function backToWalls() {
 .banned-actions { display: flex; gap: var(--space-2); justify-content: center; flex-wrap: wrap; }
 .banned-title { font-size: 1.5rem; line-height: 1.4; }
 .banned-detail, .appeal-section { background: var(--bg-input); }
-.banned-card { border-top: 3px solid var(--accent-1); }
 .appeal-section label { display: block; font-weight: 600; color: var(--text-primary); }
 #appeal-help { font-size: .8rem; line-height: 1.7; }
 @media (prefers-reduced-motion: reduce) { .banned-page { animation: none; } }

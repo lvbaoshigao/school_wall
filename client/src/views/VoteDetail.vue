@@ -1,4 +1,6 @@
 <script setup>
+import LoadingState from '../components/LoadingState.vue'
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, watch, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -195,7 +197,7 @@ onBeforeUnmount(() => { disposed = true; loadVersion++; clearInterval(clock) })
           :disabled="!selectedOption || voting"
           @click="confirmVote"
         >
-          {{ voting ? '提交中…' : '提交投票' }}
+          <LoadingIndicator v-if="voting" :size="18" decorative />{{ voting ? '提交中…' : '提交投票' }}
         </button>
         <p class="text-muted" style="font-size:12px;margin-top:8px">选择后点击提交，投票后不可更改</p>
       </div>
@@ -221,7 +223,7 @@ onBeforeUnmount(() => { disposed = true; loadVersion++; clearInterval(clock) })
     danger confirm-text="删除" @confirm="deleteVote" @update:show="showDeleteConfirm = $event" />
   <p v-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="loadVote">重试</button></p>
 
-  <div v-if="loading && !vote" class="loading">加载中</div>
+  <LoadingState v-if="loading && !vote" label="正在加载投票详情…" />
 </template>
 
 <style scoped>

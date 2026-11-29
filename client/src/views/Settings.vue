@@ -8,6 +8,8 @@ import { useToast } from '../composables/useToast'
 import Icon from '../components/Icon.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
 import SettingControl from '../components/settings/SettingControl.vue'
+import WallSelect from '../components/WallSelect.vue'
+import { useCookieConsent } from '../composables/useCookieConsent'
 import { SETTINGS_SECTIONS, buildSettingsCatalog, resolveSettingsSection, searchSettings } from '../components/settings/catalog'
 import api, { getApiErrorMessage, writeStorage } from '../api'
 
@@ -17,6 +19,7 @@ const settingsStore = useSettingsStore()
 const wallStore = useWallStore()
 const userStore = useUserStore()
 const toast = useToast()
+const { openPreferences: openCookiePreferences } = useCookieConsent()
 const theme = inject('theme', { current: ref('light') })
 const resolvedTheme = computed(() => theme.current?.value === 'dark' ? '暗色' : '亮色')
 const catalog = buildSettingsCatalog(NAV_ITEMS)
@@ -175,6 +178,7 @@ function handleAction(item) {
   if (item.key === 'export_preferences') { download(new Blob([JSON.stringify(settingsStore.exportPreferences(), null, 2)], { type: 'application/json' }), 'schoolwall-preferences.json'); toast.success('偏好已导出') }
   else if (item.key === 'import_preferences') fileInput.value?.click()
   else if (item.key === 'reset_preferences') { showResetScope.value = !showResetScope.value; nextTick(() => document.getElementById('reset-scope')?.focus()) }
+  else if (item.key === 'cookie_preferences') openCookiePreferences()
   else if (item.key === 'export_account') exportAccount()
   else if (item.key === 'clear_session') confirmation.value = { kind: 'clear', title: '清除本机登录状态', message: '操作后会退出当前账号，需要重新登录。服务器中的偏好和账号数据保持不变。', button: '清除并退出' }
 }
@@ -202,7 +206,7 @@ onUnmounted(() => { clearInterval(visitTimer); retryOperation.value = null })
       <nav class="category-navigation" aria-label="设置分类">
         <p class="category-caption">设置分类</p>
         <label for="settings-category" class="sr-only">选择设置分类</label>
-        <select id="settings-category" class="mobile-category" :value="activeSection" @change="chooseSection($event.target.value)"><option v-for="section in SETTINGS_SECTIONS" :key="section.id" :value="section.id">{{ section.title }}{{ isSearching ? ' · ' + sectionCount(section.id) : '' }}</option></select>
+        <WallSelect id="settings-category" class="mobile-category" :model-value="activeSection" :options="SETTINGS_SECTIONS.map(section => ({ value: section.id, label: section.title + (isSearching ? ' · ' + sectionCount(section.id) : '') }))" @change="chooseSection" />
         <div class="desktop-categories"><button v-for="section in SETTINGS_SECTIONS" :key="section.id" type="button" class="category-button" :class="{ selected: activeSection === section.id && !isSearching }" :aria-current="activeSection === section.id && !isSearching ? 'true' : undefined" aria-controls="settings-results" @click="chooseSection(section.id)"><Icon :name="section.icon" :size="18" /><span>{{ section.title }}</span><span class="category-count">{{ sectionCount(section.id) }}</span></button></div>
         <p class="category-note"><Icon name="check-circle" :size="15" />偏好随账号同步</p>
       </nav>
@@ -217,7 +221,7 @@ onUnmounted(() => { clearInterval(visitTimer); retryOperation.value = null })
           <p v-if="group.id === 'appearance'" class="context-note">当前显示{{ resolvedTheme }}主题。外观更改会立即预览，保存失败时自动恢复。关闭毛玻璃或启用高对比度时，液态玻璃会自动降级为清晰的实色面板。</p>
           <p v-if="group.id === 'notifications'" class="context-note">私信与树洞对话始终计入未读，避免遗漏直接发给你的消息。</p>
           <SettingControl v-for="item in group.items" :key="item.key" :setting="item" :value="valueFor(item)" :disabled="busy || !!disabledReason(item)" :disabled-reason="disabledReason(item)" :busy="actionBusy === item.key" @change="saveSetting(item, $event)" @action="handleAction(item)" />
-          <form v-if="group.id === 'data' && showResetScope" class="reset-panel" @submit.prevent="askReset"><label for="reset-scope">选择恢复范围</label><div class="reset-controls"><select id="reset-scope" v-model="resetScope" :disabled="busy"><option v-for="(label, scope) in scopeLabels" :key="scope" :value="scope">{{ label }}</option></select><button type="submit" class="btn btn-secondary" :disabled="busy">继续确认</button></div><p>账号隐私、个人资料和内容不会随偏好恢复而改变。</p></form>
+          <form v-if="group.id === 'data' && showResetScope" class="reset-panel" @submit.prevent="askReset"><label for="reset-scope">选择恢复范围</label><div class="reset-controls"><WallSelect id="reset-scope" v-model="resetScope" :options="Object.entries(scopeLabels).map(([value, label]) => ({ value, label }))" :disabled="busy" /><button type="submit" class="btn btn-secondary" :disabled="busy">继续确认</button></div><p>账号隐私、个人资料和内容不会随偏好恢复而改变。</p></form>
         </section>
         <footer class="settings-footer"><p>设置自动保存到当前账号，可在其他设备继续使用。</p><p v-if="visitStats">近 {{ visitStats.windowMinutes || 60 }} 分钟有 {{ visitStats.visitors }} 位访客访问校园墙。</p></footer>
       </div>
@@ -255,9 +259,10 @@ h1 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.45rem); line-height: 1.25; font-
 .category-navigation { position: sticky; top: 5.75rem; }
 .category-caption { font-size: .73rem; color: var(--text-muted); padding: .25rem .8rem .7rem; letter-spacing: .05em; }
 .desktop-categories { display: flex; flex-direction: column; gap: .3rem; }
-.category-button { width: 100%; display: flex; align-items: center; gap: .65rem; color: var(--text-secondary); border: 1px solid transparent; background: none; padding: .8rem; font: inherit; text-align: left; cursor: pointer; min-height: 2.9rem; border-radius: var(--radius-sm); font-size: .86rem; transition: background .16s ease; }
+.category-button { position: relative; width: 100%; display: flex; align-items: center; gap: .65rem; color: var(--text-secondary); border: 1px solid transparent; background: none; padding: .8rem; font: inherit; text-align: left; cursor: pointer; min-height: 2.9rem; border-radius: var(--radius-sm); font-size: .86rem; transition: background .16s ease; }
 .category-button:hover { background: var(--bg-card-hover); }
-.category-button.selected { color: var(--text-link); background: var(--accent-soft); border-color: var(--accent-line); font-weight: 600; }
+.category-button.selected { color: var(--text-link); background: transparent; border-color: transparent; font-weight: 600; }
+.category-button.selected::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); height: 1.2rem; width: 3px; border-radius: var(--radius-pill); background: var(--text-link); }
 .category-count { margin-left: auto; color: var(--text-muted); font-size: .72rem; font-variant-numeric: tabular-nums; }
 .category-note { display: flex; align-items: center; gap: .45rem; font-size: .73rem; line-height: 1.7; color: var(--text-muted); padding: 1.1rem .8rem; margin-top: .9rem; border-top: 1px solid var(--border); }
 .mobile-category { display: none; }
@@ -267,7 +272,7 @@ h1 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.45rem); line-height: 1.25; font-
 .section-heading h2 { font-size: 1.4rem; letter-spacing: -.025em; line-height: 1.45; outline: none; scroll-margin-top: 6rem; }
 .section-heading p:last-child { font-size: .83rem; color: var(--text-muted); margin-top: .3rem; line-height: 1.8; }
 .back-top { display: inline-flex; align-items: center; justify-content: center; gap: .25rem; min-height: 44px; background: none; border: 0; cursor: pointer; color: var(--text-link); font: inherit; font-size: .74rem; flex-shrink: 0; padding: .4rem; border-radius: var(--radius-sm); }
-.settings-group { padding: .25rem 1.5rem; margin-bottom: 1rem; border: 1px solid var(--border); box-shadow: var(--glass-highlight); }
+.settings-group { padding: .25rem 1.5rem; margin-bottom: 1rem; border: 1px solid var(--border); }
 .result-group-header { display: flex; align-items: center; gap: .5rem; padding: 1rem 0 .85rem; color: var(--text-link); border-bottom: 1px solid var(--border); }
 .result-group-header h3 { font-size: .92rem; font-weight: 600; }
 .result-group-header span { margin-left: auto; font-size: .76rem; color: var(--text-muted); }
@@ -284,14 +289,13 @@ h1 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.45rem); line-height: 1.25; font-
 .reset-panel { border-top: 1px solid var(--border); padding: 1rem 0 1.3rem; }
 .reset-panel label { font-size: .9rem; font-weight: 600; }
 .reset-controls { display: flex; gap: .65rem; margin: .7rem 0; }
-.reset-controls select { flex: 1; min-width: 0; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: .6rem; font: inherit; }
-.reset-controls option { background: var(--bg-main); }
+.reset-controls > :first-child { flex: 1; min-width: 0; }
 .reset-panel p { color: var(--text-muted); font-size: .78rem; line-height: 1.7; }
 .import-preview { max-height: 15rem; overflow-y: auto; margin-top: .5rem; border-top: 1px solid var(--border); padding-right: .3rem; }
 .import-preview div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; padding: .55rem 0; border-bottom: 1px solid var(--border); font-size: .8rem; line-height: 1.6; }
 .import-preview dt { color: var(--text-secondary); }
 .import-preview dd { color: var(--text-link); text-align: right; }
-@media (max-width: 760px) { .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; } .category-navigation { position: static; } .desktop-categories, .category-caption, .category-note { display: none; } .mobile-category { display: block; width: 100%; min-height: 2.9rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-primary); font: inherit; font-weight: 600; padding: .6rem .8rem; } .mobile-category option { background: var(--bg-main); } .settings-masthead { margin-top: .25rem; } }
+@media (max-width: 760px) { .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; } .category-navigation { position: static; } .desktop-categories, .category-caption, .category-note { display: none; } .mobile-category { display: block; width: 100%; font: inherit; font-weight: 600; } .settings-masthead { margin-top: .25rem; } }
 @media (max-width: 480px) { .settings-center { padding-top: .25rem; } .settings-masthead { flex-direction: column; gap: 1rem; margin-bottom: 1.2rem; } .save-indicator { align-self: flex-start; } .settings-search { flex-wrap: wrap; gap: .4rem; padding: .3rem .65rem; margin-bottom: 1rem; } .search-count { width: 100%; border-left: 0; border-top: 1px solid var(--border); padding: .4rem 0 .15rem; font-size: .73rem; } .settings-group { padding-inline: 1rem; } .section-heading { gap: .5rem; } .back-top { font-size: .7rem; } .settings-intro { font-size: .86rem; } }
 @media (prefers-reduced-motion: reduce) { .category-button { transition: none; } }
 </style>

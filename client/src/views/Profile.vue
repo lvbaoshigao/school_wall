@@ -1,4 +1,6 @@
 <script setup>
+import LoadingState from '../components/LoadingState.vue'
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -6,6 +8,7 @@ import api, { getApiErrorMessage, getPasswordError } from '../api'
 import { useToast } from '../composables/useToast'
 import { useTimeAgo } from '../composables/useTimeAgo'
 import Icon from '../components/Icon.vue'
+import WallSelect from '../components/WallSelect.vue'
 
 const userStore = useUserStore()
 const router = useRouter()
@@ -338,7 +341,7 @@ const wallRoleLabel = (r) => ({ owner: '墙主', admin: '校园墙管理员', tr
       </div>
     </div>
 
-    <p v-if="avatarUploading" role="status">正在处理并上传头像…</p>
+    <LoadingState v-if="avatarUploading" label="正在处理并上传头像…" :size="28" />
     <div v-if="successMsg" class="inline-feedback success-msg" role="status">{{ successMsg }}</div>
     <div v-if="errorMsg" class="inline-feedback error-msg" role="alert">{{ errorMsg }}</div>
 
@@ -356,12 +359,7 @@ const wallRoleLabel = (r) => ({ owner: '墙主', admin: '校园墙管理员', tr
         </div>
         <div class="form-group">
           <label for="profile-gender">性别</label>
-          <select id="profile-gender" v-model="editForm.gender">
-            <option value="">未设置</option>
-            <option value="male">男</option>
-            <option value="female">女</option>
-            <option value="other">其他</option>
-          </select>
+          <WallSelect id="profile-gender" v-model="editForm.gender" :options="[{ value: '', label: '未设置' }, { value: 'male', label: '男' }, { value: 'female', label: '女' }, { value: 'other', label: '其他' }]" />
         </div>
         <div class="form-group">
           <label for="profile-class_number">班级</label>
@@ -420,7 +418,7 @@ const wallRoleLabel = (r) => ({ owner: '墙主', admin: '校园墙管理员', tr
       </div>
 
       <div class="form-actions">
-        <button type="submit" class="btn btn-primary" :disabled="profileSaving">{{ profileSaving ? '保存中…' : '保存资料' }}</button>
+        <button type="submit" class="btn btn-primary" :disabled="profileSaving"><LoadingIndicator v-if="profileSaving" :size="18" decorative />{{ profileSaving ? '保存中…' : '保存资料' }}</button>
         <button type="button" class="btn btn-secondary" :disabled="profileSaving" @click="editMode = false">取消</button>
       </div>
     </form>
@@ -442,14 +440,14 @@ const wallRoleLabel = (r) => ({ owner: '墙主', admin: '校园墙管理员', tr
         <label for="profile-confirmPassword">确认新密码</label>
         <input id="profile-confirmPassword" v-model="passwordForm.confirmPassword" autocomplete="new-password" maxlength="1024" required :aria-invalid="!!passwordError" :aria-describedby="passwordError ? 'password-error' : undefined" type="password" placeholder="再次输入" />
       </div>
-      <button type="submit" class="btn btn-primary" :disabled="passwordSaving">{{ passwordSaving ? '修改中…' : '确认修改密码' }}</button>
+      <button type="submit" class="btn btn-primary" :disabled="passwordSaving"><LoadingIndicator v-if="passwordSaving" :size="18" decorative />{{ passwordSaving ? '修改中…' : '确认修改密码' }}</button>
     </form>
 
     <!-- 黑名单 -->
     <div v-if="showBlacklist" class="section glass">
       <h3>黑名单</h3>
       <p class="text-muted mb-2" style="font-size:13px">被拉黑的用户无法给你发消息或添加好友</p>
-      <p v-if="blacklistLoading" role="status">正在加载黑名单…</p>
+      <LoadingState v-if="blacklistLoading" label="正在加载黑名单…" />
       <div v-else-if="blacklistError" role="alert">{{ blacklistError }} <button class="btn btn-secondary" @click="loadBlacklist">重试</button></div>
       <div v-else-if="blacklist.length === 0" class="empty-state" style="padding: 20px;">
         <p>黑名单为空</p>
@@ -483,7 +481,7 @@ const wallRoleLabel = (r) => ({ owner: '墙主', admin: '校园墙管理员', tr
   </div>
 
   <div v-else class="empty-state" :role="userStore.restoreError ? 'alert' : 'status'">
-    <p>{{ userStore.restoreError || '正在恢复账户资料…' }}</p>
+    <p><LoadingIndicator v-if="!userStore.restoreError" :size="28" decorative />{{ userStore.restoreError || '正在恢复账户资料…' }}</p>
     <button v-if="userStore.restoreError" class="btn btn-primary" @click="userStore.fetchUser">重新加载</button>
   </div>
 
@@ -523,7 +521,7 @@ const wallRoleLabel = (r) => ({ owner: '墙主', admin: '校园墙管理员', tr
           :disabled="!deleteReadTerms || deleteCountdown > 0 || !deletePassword || deletingAccount"
           @click="deleteAccount"
         >
-          {{ deletingAccount ? '注销中…' : deleteCountdown > 0 ? `请等待 ${deleteCountdown} 秒` : '永久注销账号' }}
+          <LoadingIndicator v-if="deletingAccount" :size="18" decorative />{{ deletingAccount ? '注销中…' : deleteCountdown > 0 ? `请等待 ${deleteCountdown} 秒` : '永久注销账号' }}
         </button>
         <button class="btn btn-secondary" :disabled="deletingAccount" autofocus @click="showDeleteAccount = false">取消</button>
       </div>
@@ -585,8 +583,7 @@ const wallRoleLabel = (r) => ({ owner: '墙主', admin: '校园墙管理员', tr
   .action-danger .btn { width: 100%; }
 }
 
-select { background: var(--bg-input); border: 1px solid var(--border-strong); color: var(--text-primary); padding: 12px 16px; border-radius: var(--radius-md); font-size: 14px; width: 100%; }
-select option { background: var(--bg-main); color: var(--text-primary); }
+.wall-select { padding: 12px 16px; border-radius: var(--radius-md); font-size: 14px; width: 100%; }
 
 textarea { resize: vertical; }
 
@@ -621,7 +618,6 @@ textarea { resize: vertical; }
 .app-status.approved { background: rgba(46,213,115,0.2); color: #b8ffb8; }
 .app-status.rejected { background: rgba(255,107,107,0.2); color: #ffb8b8; }
 .profile-page { max-width: 52rem; margin-inline: auto; }
-.profile-header { border-top: 3px solid var(--accent-1); }
 .profile-info { min-width: 0; overflow-wrap: anywhere; }
 .profile-info h1 { letter-spacing: -.025em; }
 .avatar-lg, .avatar-lg-img { border-radius: var(--radius-lg); }

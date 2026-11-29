@@ -20548,15 +20548,23 @@
           },
           "accent": {
             "type": "string",
-            "enum": [
-              "indigo",
-              "teal",
-              "forest",
-              "amber",
-              "rose",
-              "slate"
+            "oneOf": [
+              {
+                "enum": [
+                  "indigo",
+                  "teal",
+                  "forest",
+                  "amber",
+                  "rose",
+                  "slate"
+                ]
+              },
+              {
+                "pattern": "^\\s*#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\\s*$"
+              }
             ],
-            "default": "teal"
+            "default": "teal",
+            "description": "Preset theme name or #RGB/#RRGGBB HEX. Custom HEX is trimmed and normalized to lowercase #rrggbb."
           },
           "theme_mode": {
             "type": "string",
@@ -20827,15 +20835,23 @@
               },
               "accent": {
                 "type": "string",
-                "enum": [
-                  "indigo",
-                  "teal",
-                  "forest",
-                  "amber",
-                  "rose",
-                  "slate"
+                "oneOf": [
+                  {
+                    "enum": [
+                      "indigo",
+                      "teal",
+                      "forest",
+                      "amber",
+                      "rose",
+                      "slate"
+                    ]
+                  },
+                  {
+                    "pattern": "^\\s*#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\\s*$"
+                  }
                 ],
-                "default": "teal"
+                "default": "teal",
+                "description": "Preset theme name or #RGB/#RRGGBB HEX. Custom HEX is trimmed and normalized to lowercase #rrggbb."
               },
               "theme_mode": {
                 "type": "string",
@@ -20971,7 +20987,8 @@
                   "type": "string",
                   "enum": [
                     "bool",
-                    "enum"
+                    "enum",
+                    "accent"
                   ]
                 },
                 "default": {
@@ -20989,6 +21006,12 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "#RGB or #RRGGBB"
+                  ]
                 },
                 "scope": {
                   "type": "string",

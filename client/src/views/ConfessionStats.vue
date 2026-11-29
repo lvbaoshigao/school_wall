@@ -6,7 +6,7 @@ import { useMarkdown } from '../composables/useMarkdown'
 import { useTimeAgo } from '../composables/useTimeAgo'
 import { formatRegisteredAt, joinedDays, normalizeAccountOverview } from '../utils/accountStatistics.js'
 import ConfessionDetail from '../components/ConfessionDetail.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import Icon from '../components/Icon.vue'
 import api, { getApiErrorMessage } from '../api'
 
@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
     <section class="overview-section" aria-labelledby="overview-title">
       <div class="section-heading"><div><h3 id="overview-title">账号概览</h3><p class="text-muted">以下信息为你的账号全局汇总，不随当前校园墙切换。</p></div><span class="account-id glass">账号 ID：{{ accountId }}</span></div>
       <p v-if="overviewError" class="state-error" role="alert">{{ overviewError }} <button class="btn btn-secondary btn-sm" :disabled="overviewLoading" @click="loadOverview">重试</button></p>
-      <div v-if="overviewLoading" class="overview-loading" aria-busy="true" aria-label="正在加载账号概览"><SkeletonCard v-for="index in 6" :key="index" :lines="2" /></div>
+      <LoadingState v-if="overviewLoading" label="正在加载账号概览…" />
       <template v-else-if="overview">
         <div class="account-meta glass">
           <div><span class="text-muted">注册时间</span><strong>{{ registeredAtText }}</strong></div>
@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
       <template v-else>
         <nav class="statistics-tabs glass" aria-label="表白统计显示方式"><button class="btn btn-sm" :class="mode === 'summary' ? 'btn-primary' : 'btn-secondary'" :aria-pressed="mode === 'summary'" @click="showSummary">汇总</button><button class="btn btn-sm" :class="mode === 'details' ? 'btn-primary' : 'btn-secondary'" :aria-pressed="mode === 'details'" @click="showDetails()">信件详情</button></nav>
         <p v-if="statsError" class="state-error" role="alert">{{ statsError }} <button class="btn btn-secondary btn-sm" :disabled="statsLoading" @click="loadStats">重试</button></p>
-        <div v-if="statsLoading" class="summary-grid" aria-busy="true" aria-label="正在加载表白统计"><SkeletonCard v-for="index in 3" :key="index" :lines="2" /></div>
+        <LoadingState v-if="statsLoading" label="正在加载表白统计…" />
         <div v-else-if="!statsError" class="summary-grid" aria-label="收到的表白数量">
           <button class="stat-card glass" @click="showDetails('1')"><span>匿名表白</span><strong>{{ stats.anonymous }}<small> 封</small></strong><span class="stat-link">查看匿名信 <Icon name="chevron-right" :size="14" /></span></button>
           <button class="stat-card glass" @click="showDetails('0')"><span>非匿名表白</span><strong>{{ stats.named }}<small> 封</small></strong><span class="stat-link">查看非匿名信 <Icon name="chevron-right" :size="14" /></span></button>
@@ -224,7 +224,7 @@ onBeforeUnmount(() => {
         <p v-if="mode === 'summary' && !statsError" class="text-muted statistics-note">点击数量卡片查看详情。信件回复和身份查看申请不计入；已撤回或从收件箱删除的表白不计入。</p>
         <section v-else-if="mode === 'details'" class="details-section" aria-label="收到的表白信详情">
           <div class="details-toolbar"><div class="filter-options"><button v-for="item in filters" :key="item.key" class="btn btn-secondary btn-sm" :aria-pressed="filter === item.key" @click="showDetails(item.key)">{{ item.label }}</button></div><button class="btn btn-secondary btn-sm" :disabled="listLoading" @click="loadDetails(page)">刷新详情</button></div>
-          <div v-if="listLoading" class="details-list" aria-busy="true" aria-label="正在加载表白信"><SkeletonCard v-for="index in 3" :key="index" :lines="2" /></div>
+          <LoadingState v-if="listLoading" label="正在加载表白信…" />
           <p v-else-if="listError" class="state-error" role="alert">{{ listError }} <button class="btn btn-secondary btn-sm" @click="loadDetails(requestedPage)">重试</button></p>
           <template v-else>
             <p v-if="!messages.length" class="empty-state">当前分类暂无表白信。</p>
@@ -259,7 +259,7 @@ onBeforeUnmount(() => {
 .account-meta > div { display: flex; flex-direction: column; gap: 6px; }
 .account-meta span { font-size: 0.8125rem; }
 .account-meta strong { font-size: 0.9375rem; font-weight: 600; overflow-wrap: anywhere; }
-.overview-grid, .overview-loading { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .overview-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; color: var(--text-primary); }
 .overview-card > span { color: var(--text-muted); font-size: 0.875rem; }
 .overview-card strong { font-size: 1.75rem; font-variant-numeric: tabular-nums; }
@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
 .received-footer, .pagination { font-size: 0.8125rem; }
 .pagination { justify-content: center; margin-top: 20px; }
 .filter-options [aria-pressed="true"] { border-color: var(--accent-1); color: var(--text-primary); }
-@media (max-width: 760px) { .overview-grid, .overview-loading { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .overview-grid, .overview-loading, .summary-grid { grid-template-columns: 1fr; gap: 10px; } .account-meta { gap: 10px; padding: 15px; } .overview-card { flex-direction: row; align-items: center; justify-content: space-between; padding: 15px 16px; } .overview-card strong { font-size: 1.5rem; } .stat-card { padding: 16px; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; } .stat-card strong { font-size: 1.5rem; } .stat-link { width: 100%; } }
+@media (max-width: 760px) { .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .overview-grid, .summary-grid { grid-template-columns: 1fr; gap: 10px; } .account-meta { gap: 10px; padding: 15px; } .overview-card { flex-direction: row; align-items: center; justify-content: space-between; padding: 15px 16px; } .overview-card strong { font-size: 1.5rem; } .stat-card { padding: 16px; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; } .stat-card strong { font-size: 1.5rem; } .stat-link { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .statistics-page { animation: none; } }
 </style>

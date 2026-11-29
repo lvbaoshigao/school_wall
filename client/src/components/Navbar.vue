@@ -7,10 +7,12 @@ import { useRouter } from 'vue-router'
 import api from '../api'
 import AvatarIcon from './AvatarIcon.vue'
 import Icon from './Icon.vue'
+import LoadingState from './LoadingState.vue'
 import { useMarkdown } from '../composables/useMarkdown'
 import { useToast } from '../composables/useToast'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { observeScrollProgress } from '../composables/useScrollProgress'
+import { useCookieConsent } from '../composables/useCookieConsent'
 
 const emit = defineEmits(['change-wallpaper', 'toggle-theme'])
 const props = defineProps({
@@ -25,6 +27,11 @@ const settingsStore = useSettingsStore()
 const router = useRouter()
 const { renderMarkdown, renderPlainText, truncateText } = useMarkdown()
 const toast = useToast()
+const { openPreferences } = useCookieConsent()
+function openCookiePreferences() {
+  closeMenus()
+  openPreferences()
+}
 
 const navRef = ref(null)
 const mobileToggleRef = ref(null)
@@ -427,6 +434,7 @@ function renderAnnouncement(announcement) {
                 <button class="dropdown-item" @click="go('/profile')">个人主页</button>
                 <button class="dropdown-item" @click="go('/statistics')">统计信息</button>
                 <button class="dropdown-item" @click="go('/settings')">设置</button>
+                <button class="dropdown-item" @click="openCookiePreferences">Cookie 偏好</button>
                 <button v-if="canOpenAdmin" class="dropdown-item" @click="go('/admin')">管理后台</button>
                 <button v-if="userStore.can('global.dashboard')" class="dropdown-item" @click="openDashboard">运行看板</button>
                 <div class="dropdown-divider"></div>
@@ -436,6 +444,7 @@ function renderAnnouncement(announcement) {
           </div>
         </template>
         <template v-else>
+          <button class="nav-btn" @click="openCookiePreferences">Cookie 偏好</button>
           <button class="btn btn-secondary btn-sm" @click="go('/login')">登录</button>
           <button class="btn btn-primary btn-sm" @click="go('/register')">注册</button>
         </template>
@@ -500,6 +509,8 @@ function renderAnnouncement(announcement) {
           <button class="mobile-item" @click="go('/register')">注册</button>
           <button v-if="settingsStore.tools.theme" class="mobile-item" :disabled="props.themeSaving" @click="emit('toggle-theme')">{{ props.theme === 'dark' ? '切换亮色' : '切换暗色' }}</button>
         </template>
+        <div class="mobile-divider"></div>
+        <button class="mobile-item" @click="openCookiePreferences">Cookie 偏好</button>
       </div>
     </Transition>
   </nav>
@@ -513,7 +524,7 @@ function renderAnnouncement(announcement) {
           <button class="close-btn" aria-label="关闭公告" @click="closeAnnouncements"><Icon name="close" :size="17" /></button>
         </div>
         <div class="ann-modal-body">
-          <div v-if="announcementLoading" class="loading" role="status" aria-live="polite">正在加载公告…</div>
+          <LoadingState v-if="announcementLoading" label="正在加载公告…" />
           <div v-else-if="announcementError" class="state-block" role="status">
             <Icon name="alert-triangle" :size="28" />
             <p>{{ announcementError }}</p>
@@ -731,7 +742,7 @@ function renderAnnouncement(announcement) {
   pointer-events: none;
 }
 
-.mobile-item.mobile-active { background: var(--accent-soft); color: var(--text-link); font-weight: 600; }
+.mobile-item.mobile-active { background: transparent; color: var(--text-link); font-weight: 600; }
 
 .admin-btn { color: #ffd700; }
 
@@ -804,7 +815,7 @@ function renderAnnouncement(announcement) {
 .account-dropdown, .more-dropdown { transform-origin: top right; }
 .nav-primary-links { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dropdown-section-label { padding: 10px 12px 4px; color: var(--text-muted); font-size: var(--font-xs); }
-.more-dropdown .dropdown-item[aria-current="page"] { background: var(--accent-soft); color: var(--text-link); }
+.dropdown-item[aria-current="page"] { background: transparent; color: var(--text-link); font-weight: 600; }
 
 .dropdown::before {
   content: '';
@@ -820,6 +831,7 @@ function renderAnnouncement(announcement) {
 .dropdown-divider { height: 1px; background: var(--border); margin: 4px 0; }
 
 .dropdown-item {
+  position: relative;
   display: block;
   width: 100%;
   text-align: left;
@@ -902,6 +914,7 @@ function renderAnnouncement(announcement) {
 }
 
 .mobile-item {
+  position: relative;
   display: block;
   width: 100%;
   text-align: left;
@@ -944,13 +957,28 @@ function renderAnnouncement(announcement) {
 .wall-btn:hover { background: color-mix(in srgb, var(--accent-1) 35%, transparent); }
 .wall-dropdown { left: 0; right: auto; min-width: 200px; }
 .wall-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.wall-item.active { background: color-mix(in srgb, var(--accent-1) 25%, transparent); }
+.wall-item.active { background: transparent; color: var(--text-link); font-weight: 600; }
 /* 勾选图标原为旧米色主题的 #b8ffb8，改为跟随成功色变量 */
 .wall-item .check { color: var(--success); }
 .mobile-wall-label { padding: 8px 16px; font-size: 12px; color: var(--text-muted); }
 .wall-mobile-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.wall-mobile-item.active { background: color-mix(in srgb, var(--accent-1) 20%, transparent); }
+.wall-mobile-item.active { background: transparent; color: var(--text-link); font-weight: 600; }
 .wall-mobile-item .check { color: var(--success); }
+.dropdown-item[aria-current="page"]::before,
+.wall-item.active::before,
+.wall-mobile-item.active::before,
+.mobile-item.mobile-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-1);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
 
 /* 响应式 */
 .desktop-only { display: flex; }

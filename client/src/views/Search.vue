@@ -3,7 +3,7 @@ import { ref, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
 import PostCard from '../components/PostCard.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import Icon from '../components/Icon.vue'
 import { useWallStore } from '../stores/wall'
@@ -125,9 +125,7 @@ onBeforeUnmount(() => { disposed = true; requestId++; controller?.abort() })
     </header>
 
     <section class="results-area" :aria-busy="loading" aria-label="搜索结果">
-      <div v-if="loading" class="skeleton-stack" role="status" aria-label="正在搜索">
-        <SkeletonCard v-for="i in 3" :key="i" :lines="3" />
-      </div>
+      <LoadingState v-if="loading" label="正在搜索…" />
       <ErrorState v-else-if="error" role="alert" :title="error" @retry="doSearch(searchedQuery)" />
       <template v-else-if="searched">
         <p class="result-count text-muted" role="status">「{{ searchedQuery }}」{{ hasMore ? '已显示前' : '共' }} {{ total }} 条结果<span v-if="hasMore">，试试更具体的关键词</span></p>

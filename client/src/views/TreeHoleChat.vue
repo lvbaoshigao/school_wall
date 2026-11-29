@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, watch, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -10,7 +11,7 @@ import { useToast } from '../composables/useToast'
 import { createSocialScope, anonymousMessages, mergeMessages, pollMilliseconds, isNearBottom } from '../components/chat-social/socialState'
 import SocialComposer from '../components/chat-social/SocialComposer.vue'
 import Icon from '../components/Icon.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
 
 const route = useRoute()
@@ -244,12 +245,12 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); loadVersion++; context
       </div>
     </div>
 
-    <div v-if="loading" class="skeleton-stack" role="status" aria-label="正在加载匿名对话"><SkeletonCard :lines="4" /><SkeletonCard :lines="2" /></div>
+    <LoadingState v-if="loading" label="正在加载匿名对话…" />
 
     <div v-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="retryMessages">重试</button></div>
     <template v-if="!loading && (!loadError || chatMessages.length)">
       <div ref="messagesArea" class="messages-area glass" :class="{ 'is-empty': chatMessages.length === 0 }" role="log" aria-label="树洞消息" :aria-live="loadingHistory ? 'off' : 'polite'" aria-relevant="additions text" @scroll.passive="onMessagesScroll">
-        <div v-if="hasMoreHistory" class="history-control"><button class="btn btn-secondary btn-sm" :disabled="loadingHistory" @click="loadOlderMessages">{{ loadingHistory ? '正在加载…' : '加载更早的消息' }}</button></div>
+        <div v-if="hasMoreHistory" class="history-control"><button class="btn btn-secondary btn-sm" :disabled="loadingHistory" @click="loadOlderMessages"><LoadingIndicator v-if="loadingHistory" :size="18" decorative />{{ loadingHistory ? '正在加载…' : '加载更早的消息' }}</button></div>
         <p v-if="historyError" class="state-error" role="alert">{{ historyError }} <button class="btn btn-secondary btn-sm" @click="loadOlderMessages">重试</button></p>
         <div v-if="chatMessages.length === 0" class="empty-state">
           <p>暂无消息，开始对话吧</p>

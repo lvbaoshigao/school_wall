@@ -1,4 +1,6 @@
 <script setup>
+import LoadingState from './LoadingState.vue'
+import LoadingIndicator from './LoadingIndicator.vue'
 import { computed, ref, watch, onBeforeUnmount, useId } from 'vue'
 import { useUserStore } from '../stores/user'
 import { useConfessionContext } from '../composables/useConfessionContext'
@@ -169,7 +171,7 @@ async function requestIdentity() {
 
 <template>
   <section class="confession-detail" aria-label="表白信详情" @click.stop>
-    <p v-if="loading" role="status">正在加载表白详情…</p>
+    <LoadingState v-if="loading" label="正在加载表白详情…" />
     <p v-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" :disabled="loading || olderLoading" @click="loadThread(!!confession && hasMore)">重试</button></p>
     <template v-if="confession && !loading">
       <div class="detail-heading"><h3>{{ confession.title || (confession.confession_kind === 'direct' ? '实名直接表白' : '表白信') }}</h3><span class="text-muted">{{ timeAgo(confession.created_at) }}</span></div>
@@ -178,12 +180,12 @@ async function requestIdentity() {
       <div v-else class="markdown-body confession-body" v-html="renderMarkdown(confession.content)"></div>
       <p v-if="confession.revealed_sender" class="identity-result" role="status">写信人已同意披露：<RouterLink :to="'/user/' + confession.revealed_sender.id">{{ confession.revealed_sender.nickname || '写信人' }}</RouterLink></p>
       <p v-else-if="confession.identity_request" class="text-muted" role="status">{{ identityStatusLabel(confession.identity_request.status) }}</p>
-      <button v-if="canRequestIdentity" class="btn btn-sm btn-secondary" :disabled="identityBusy" @click="openIdentityConfirm">{{ identityBusy ? '申请发送中…' : '申请查看身份' }}</button>
+      <button v-if="canRequestIdentity" class="btn btn-sm btn-secondary" :disabled="identityBusy" @click="openIdentityConfirm"><LoadingIndicator v-if="identityBusy" :size="18" decorative />{{ identityBusy ? '申请发送中…' : '申请查看身份' }}</button>
       <p v-if="identityNotice" class="text-muted" role="status">{{ identityNotice }}</p>
       <p v-if="actionError" class="state-error" role="alert">{{ actionError }}</p>
       <div v-if="replies.length || canReply || hasMore" class="reply-thread">
         <h4>信件回复</h4>
-        <button v-if="hasMore" class="btn btn-secondary btn-sm" :disabled="olderLoading" @click="loadThread(true)">{{ olderLoading ? '加载中…' : '加载更早回复' }}</button>
+        <button v-if="hasMore" class="btn btn-secondary btn-sm" :disabled="olderLoading" @click="loadThread(true)"><LoadingIndicator v-if="olderLoading" :size="18" decorative />{{ olderLoading ? '加载中…' : '加载更早回复' }}</button>
         <article v-for="reply in replies" :key="reply.id" class="reply-item">
           <div class="detail-heading"><strong>{{ senderName(reply) }}</strong><span class="text-muted">{{ timeAgo(reply.created_at) }}</span></div>
           <div class="markdown-body confession-body" v-html="renderMarkdown(reply.content)"></div>
@@ -194,7 +196,7 @@ async function requestIdentity() {
           <div class="preview-tabs"><button type="button" class="btn btn-secondary btn-sm" :aria-pressed="!replyPreview" @click="replyPreview = false">编辑</button><button type="button" class="btn btn-secondary btn-sm" :aria-pressed="replyPreview" @click="replyPreview = true">Markdown 预览</button></div>
           <div v-if="replyPreview" class="markdown-body confession-body preview-body" v-html="renderMarkdown(replyContent || '暂无内容')"></div>
           <textarea v-else :id="fieldId + '-reply'" v-model="replyContent" :disabled="replyBusy" rows="4" maxlength="2000" placeholder="写下回复，支持 Markdown"></textarea>
-          <div class="reply-form-footer"><span class="text-muted">{{ replyContent.length }}/2000</span><button class="btn btn-primary btn-sm" :disabled="replyBusy || !replyContent.trim()">{{ replyBusy ? '发送中…' : '发送回复' }}</button></div>
+          <div class="reply-form-footer"><span class="text-muted">{{ replyContent.length }}/2000</span><button class="btn btn-primary btn-sm" :disabled="replyBusy || !replyContent.trim()"><LoadingIndicator v-if="replyBusy" :size="18" decorative />{{ replyBusy ? '发送中…' : '发送回复' }}</button></div>
         </form>
       </div>
       <p v-if="!canReply && confession.confession_kind !== 'reply'" class="text-muted reply-note">{{ confession.confession_kind === 'direct' ? '实名直接表白不开放回复。' : '这封表白信未开放回复。' }}</p>

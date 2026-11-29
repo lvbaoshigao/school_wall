@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -8,7 +9,7 @@ import api from '../api'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import Icon from '../components/Icon.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import PrivateChatComposer from '../components/chat-private/PrivateChatComposer.vue'
 import '../composables/usePrivateChatDraftCleanup'
 
@@ -617,7 +618,7 @@ onBeforeUnmount(() => {
       <div class="search-title"><h3 id="private-search-heading">搜索此会话</h3><button type="button" class="text-action" @click="closeSearch">收起</button></div>
       <form class="search-form" @submit.prevent="searchMessages(false)">
         <input v-model="searchQuery" type="search" maxlength="100" aria-label="搜索聊天记录" placeholder="输入关键词查找聊天记录" />
-        <button class="btn btn-secondary btn-sm" :disabled="searchLoading || !searchQuery.trim()">{{ searchLoading ? '搜索中' : '查找' }}</button>
+        <button class="btn btn-secondary btn-sm" :disabled="searchLoading || !searchQuery.trim()"><LoadingIndicator v-if="searchLoading" :size="18" decorative />{{ searchLoading ? '搜索中' : '查找' }}</button>
       </form>
       <p v-if="searchError" role="alert" class="inline-error">{{ searchError }}</p>
       <div v-if="searchResults.length" class="search-results" aria-label="聊天搜索结果">
@@ -631,12 +632,12 @@ onBeforeUnmount(() => {
     </section>
 
     <p v-if="loadError" class="state-error" role="alert">{{ loadError }}<button type="button" class="btn btn-secondary btn-sm" @click="loadMessages(messages.length > 0)">重试</button></p>
-    <div v-if="loading && messages.length === 0" class="chat-loading" aria-busy="true" aria-label="正在加载聊天记录"><SkeletonCard :lines="2" /><SkeletonCard :lines="2" /><SkeletonCard :lines="3" /></div>
+    <LoadingState v-if="loading && messages.length === 0" class="chat-loading" label="正在加载聊天记录…" />
     <template v-else>
       <div v-if="viewingContext" class="context-banner"><span>正在查看较早的消息</span><button type="button" class="text-action" @click="returnToLatest">返回最新</button></div>
       <div ref="messagesArea" class="messages-area glass" :class="{ 'is-empty': messages.length === 0 }" tabindex="0" aria-label="聊天记录，可滚动查看历史" @scroll.passive="onMessagesScroll">
         <div class="history-actions">
-          <button v-if="hasMore" type="button" class="history-button" :disabled="historyLoading || contextLoading" @click="loadHistory('before')">{{ historyLoading ? '加载中…' : '加载更早的消息' }}</button>
+          <button v-if="hasMore" type="button" class="history-button" :disabled="historyLoading || contextLoading" @click="loadHistory('before')"><LoadingIndicator v-if="historyLoading" :size="18" decorative />{{ historyLoading ? '加载中…' : '加载更早的消息' }}</button>
           <span v-else-if="messages.length" class="history-start">已经到最早的消息</span>
         </div>
         <p v-if="historyError" class="inline-error" role="alert">{{ historyError }} <button type="button" class="text-action" @click="loadHistory(historyDirection)">重试</button></p>
@@ -657,14 +658,14 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </article>
-        <div v-if="viewingContext && hasMoreAfter" class="history-actions"><button type="button" class="history-button" :disabled="historyLoading" @click="loadHistory('after')">{{ historyLoading ? '加载中…' : '加载后续消息' }}</button></div>
+        <div v-if="viewingContext && hasMoreAfter" class="history-actions"><button type="button" class="history-button" :disabled="historyLoading" @click="loadHistory('after')"><LoadingIndicator v-if="historyLoading" :size="18" decorative />{{ historyLoading ? '加载中…' : '加载后续消息' }}</button></div>
       </div>
       <div v-if="newMessagesCount || !nearBottom || viewingContext" class="latest-bar"><button type="button" class="latest-button" @click="returnToLatest"><Icon name="chevron-down" :size="16" />{{ newMessagesCount ? newMessagesCount + ' 条新消息，回到最新' : '回到最新消息' }}</button></div>
 
       <section v-if="outbox.length" class="outbox" aria-label="待确认的发送记录" aria-live="polite">
         <article v-for="record in outbox" :key="record.client_message_id" class="outbox-item" :class="{ failed: record.status === 'failed' }">
           <p>{{ record.content }}</p>
-          <div class="outbox-status"><span>{{ record.status === 'sending' ? '正在发送…' : record.error }}</span>
+          <div class="outbox-status"><span><LoadingIndicator v-if="record.status === 'sending'" :size="18" decorative />{{ record.status === 'sending' ? '正在发送…' : record.error }}</span>
             <button v-if="record.status === 'failed' && record.retryable" type="button" class="text-action" :disabled="sending" @click="retryMessage(record)">重试发送</button>
             <button v-if="record.status === 'failed' && !record.retryable" type="button" class="text-action" @click="editFailedMessage(record)">修改消息</button>
             <button v-if="record.status === 'failed'" type="button" class="text-action" aria-label="移除此条本地发送提示" @click="dismissFailed(record)">移除提示</button>
@@ -714,7 +715,7 @@ onBeforeUnmount(() => {
 
           <div class="report-actions">
             <button class="btn btn-danger" :disabled="!reportReason.trim() || reportSubmitting" @click="submitReport">
-              {{ reportSubmitting ? '提交中...' : '提交举报' }}
+              <LoadingIndicator v-if="reportSubmitting" :size="18" decorative />{{ reportSubmitting ? '提交中...' : '提交举报' }}
             </button>
             <button class="btn btn-secondary" @click="showReportModal = false">取消</button>
           </div>

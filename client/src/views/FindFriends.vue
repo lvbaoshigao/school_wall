@@ -1,10 +1,11 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
 import { useToast } from '../composables/useToast'
 import Icon from '../components/Icon.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -115,15 +116,13 @@ onMounted(() => {
           <input v-model="query" aria-label="搜索好友"
                  placeholder="输入 ID、@账号、昵称或真实姓名" @keyup.enter="doSearch" />
           <button class="btn btn-primary" :disabled="loading" @click="doSearch">
-            {{ loading ? '搜索中…' : '搜索' }}
+            <LoadingIndicator v-if="loading" :size="18" decorative />{{ loading ? '搜索中…' : '搜索' }}
           </button>
         </div>
         <p class="tip text-muted">对方若在设置中关闭了对应搜索方式，将无法被搜到</p>
       </div>
 
-      <div v-if="loading" class="skeleton-wrap" aria-busy="true" aria-label="正在搜索">
-        <SkeletonCard v-for="i in 3" :key="i" :lines="1" />
-      </div>
+      <LoadingState v-if="loading" label="正在搜索…" />
 
       <p v-else-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="doSearch">重试</button></p>
       <template v-else-if="searched">
@@ -163,9 +162,7 @@ onMounted(() => {
     <template v-else>
       <p class="tip text-muted panel-tip">本校园墙中允许被发现的同学</p>
 
-      <div v-if="discoverLoading" class="skeleton-wrap" aria-busy="true" aria-label="正在加载">
-        <SkeletonCard v-for="i in 4" :key="i" :lines="1" />
-      </div>
+      <LoadingState v-if="discoverLoading" label="正在加载可发现的好友…" />
 
       <div v-else-if="discoverList.length === 0" class="empty-state">
         <div class="icon"><Icon name="compass" :size="34" /></div>
@@ -248,7 +245,6 @@ onMounted(() => {
 .tip { font-size: 0.75rem; margin-top: var(--space-2); }
 .panel-tip { margin: 0 0 var(--space-3); }
 
-.skeleton-wrap { display: flex; flex-direction: column; gap: var(--space-3); }
 
 .user-cards { display: flex; flex-direction: column; gap: var(--space-2); }
 .user-card {

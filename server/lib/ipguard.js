@@ -77,12 +77,13 @@ function deny(res, scope, path) {
 // Match the route shape, not numeric parameter syntax: Express decodes parameters,
 // and legacy handlers may accept parseInt forms. HEAD inherits each GET's guard.
 const ADMIN_ACTIONS = {
-  GET: [/^\/api\/reports\/?$/, /^\/api\/walls\/[^/]+\/(?:members|ban-logs)\/?$/],
+  GET: [/^\/api\/reports\/?$/, /^\/api\/walls\/[^/]+\/(?:members|ban-logs|manage|settings|invites|invitations)\/?$/],
   PUT: [/^\/api\/(?:reports|bug-reports)\/[^/]+\/status\/?$/,
-    /^\/api\/walls\/[^/]+(?:\/(?:transfer-owner|members\/[^/]+\/role))?\/?$/],
+    /^\/api\/walls\/[^/]+(?:\/(?:transfer-owner|settings|members\/[^/]+\/role))?\/?$/],
   POST: [/^\/api\/walls\/[^/]+\/members\/[^/]+\/(?:approve|reject|remove|ban|unban)\/?$/,
+    /^\/api\/walls\/[^/]+\/(?:invites(?:\/[^/]+\/invalidate)?|invitations)\/?$/,
     /^\/api\/dashboard\/session\/?$/],
-  DELETE: [/^\/api\/reports\/[^/]+\/?$/],
+  DELETE: [/^\/api\/reports\/[^/]+\/?$/, /^\/api\/walls\/[^/]+\/(?:invites|invitations)\/[^/]+\/?$/],
 };
 
 function isAdminAction(method, pathname) {

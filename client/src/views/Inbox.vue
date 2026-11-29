@@ -1,11 +1,12 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useWallStore } from '../stores/wall'
 import { useTimeAgo } from '../composables/useTimeAgo'
 import { useToast } from '../composables/useToast'
 import { useMarkdown } from '../composables/useMarkdown'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import Icon from '../components/Icon.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
 import ConfessionDetail from '../components/ConfessionDetail.vue'
@@ -480,9 +481,7 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
         <span v-if="approvalTotal > 0" class="approvals-count">{{ approvalTotal }}</span>
       </div>
 
-      <div v-if="approvalsLoading" class="skeleton-wrap" aria-busy="true" aria-label="正在加载待处理申请">
-        <SkeletonCard :lines="2" />
-      </div>
+      <LoadingState v-if="approvalsLoading" label="正在加载待处理申请…" />
 
       <div v-for="g in visibleGroups" :key="g.key" class="approval-group glass">
         <div class="group-head">
@@ -519,7 +518,7 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
 
     <section v-if="identityLoading || identityError || authorIdentityRequests.length" class="approvals" aria-labelledby="identity-requests-title">
       <div class="approvals-head"><h3 id="identity-requests-title">匿名表白身份申请</h3><button class="btn btn-sm btn-secondary" :disabled="identityLoading" @click="loadIdentityRequests">刷新</button></div>
-      <p v-if="identityLoading" class="text-muted" role="status">正在加载身份申请…</p>
+      <LoadingState v-if="identityLoading" label="正在加载身份申请…" :size="28" />
       <p v-if="identityError" class="state-error" role="alert">{{ identityError }} <button class="btn btn-sm btn-secondary" @click="loadIdentityRequests">重试</button></p>
       <article v-for="request in authorIdentityRequests" :key="request.id" class="identity-request glass">
         <div class="identity-request-heading"><strong>{{ request.requester?.nickname || '收信人' }} 申请查看你的身份</strong><span class="text-muted">{{ timeAgo(request.created_at) }}</span></div>
@@ -527,7 +526,7 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
         <div v-if="request.message" class="markdown-body identity-request-message" v-html="renderMarkdown(request.message)"></div>
         <p v-else class="text-muted">对方没有填写附言。</p>
         <div v-if="request.status === 'pending'" class="approval-actions">
-          <button class="btn btn-sm btn-primary" :disabled="identityBusy.has(request.id)" @click="prepareIdentityDecision(request, true)">{{ identityBusy.has(request.id) ? '处理中…' : '同意披露身份' }}</button>
+          <button class="btn btn-sm btn-primary" :disabled="identityBusy.has(request.id)" @click="prepareIdentityDecision(request, true)"><LoadingIndicator v-if="identityBusy.has(request.id)" :size="18" decorative />{{ identityBusy.has(request.id) ? '处理中…' : '同意披露身份' }}</button>
           <button class="btn btn-sm btn-secondary" :disabled="identityBusy.has(request.id)" @click="prepareIdentityDecision(request, false)">拒绝</button>
         </div>
       </article>
@@ -547,9 +546,7 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
       </button>
     </div>
 
-    <div v-if="loading" class="skeleton-wrap" aria-busy="true" aria-label="正在加载消息">
-      <SkeletonCard v-for="i in 4" :key="i" :lines="2" />
-    </div>
+    <LoadingState v-if="loading" label="正在加载消息…" />
 
     <p v-else-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="activeTab === 'inbox' ? loadInbox() : loadSent()">重试</button></p>
     <template v-else-if="activeTab === 'inbox'">
@@ -643,7 +640,6 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
 .confession-preview { white-space: normal; overflow-wrap: anywhere; overflow-x: auto; }
 @media (prefers-reduced-motion: reduce) { .inbox-page { animation: none; } }
 
-.skeleton-wrap { display: flex; flex-direction: column; gap: var(--space-3); }
 .inbox-page { animation: fadeIn 0.5s ease; }
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 8px; }
 .page-title { font-size: 1.5rem; }

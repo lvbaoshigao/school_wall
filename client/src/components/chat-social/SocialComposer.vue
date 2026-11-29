@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../LoadingIndicator.vue'
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { shouldSendMessage } from './socialState'
 
@@ -44,7 +45,7 @@ defineExpose({ focus, insertText })
     <div class="composer-row">
       <slot name="tools" />
       <label class="composer-field"><span class="sr-only">{{ label }}</span><textarea ref="textarea" :value="modelValue" :aria-label="label" :disabled="disabled" rows="1" maxlength="2000" placeholder="慢慢说，我在听…" @input="onInput" @keydown="onKeydown" @compositionstart="composing = true" @compositionend="composing = false"></textarea></label>
-      <button class="btn btn-primary send-button" type="submit" :disabled="disabled || sending || !modelValue.trim() || modelValue.length > 2000">{{ sending ? '发送中…' : '发送' }}</button>
+      <button class="btn btn-primary send-button" type="submit" :disabled="disabled || sending || !modelValue.trim() || modelValue.length > 2000"><LoadingIndicator v-if="sending" :size="18" decorative />{{ sending ? '发送中…' : '发送' }}</button>
     </div>
     <div class="composer-help"><span>{{ mobile ? 'Enter 换行，点击按钮发送' : shortcut === 'modifier' ? 'Ctrl / ⌘ + Enter 发送，Enter 换行' : 'Enter 发送，Shift + Enter 换行' }}</span><span>{{ modelValue.length }}/2000</span></div>
   </form>

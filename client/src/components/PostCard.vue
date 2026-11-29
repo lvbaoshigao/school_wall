@@ -275,7 +275,7 @@ async function doReportPost() {
 .post-card {
   padding: 20px;
   cursor: pointer;
-  transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease), background 0.3s var(--ease);
+  transition: box-shadow var(--motion-panel) var(--ease), border-color var(--motion-panel) var(--ease);
   border-radius: var(--radius-lg);
   /* 列表入场：依次淡入上浮（父级传入 --i） */
   opacity: 0;
@@ -288,9 +288,9 @@ async function doReportPost() {
   outline-offset: 2px;
 }
 
-.post-card:hover {
-  box-shadow: var(--shadow-sm);
-  background: var(--surface-card);
+.post-card:is(:hover, :focus-visible) {
+  box-shadow: var(--glass-card-hover-shadow), var(--glass-card-highlight);
+  border-color: var(--border-strong);
 }
 
 .post-header {
@@ -305,11 +305,16 @@ async function doReportPost() {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .author-info {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 

@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../LoadingIndicator.vue'
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import Icon from '../Icon.vue'
 
@@ -66,7 +67,7 @@ defineExpose({ focus, insertText })
     <div class="composer-row">
       <button type="button" class="composer-emoji" aria-label="插入表情" :aria-expanded="emojiOpen" :disabled="disabled" @click="emit('emoji')"><Icon name="smile" :size="21" /></button>
       <textarea ref="input" :value="modelValue" aria-label="消息内容" aria-describedby="private-compose-help" :placeholder="replying ? '写下你的回复…' : '写一条消息…'" rows="1" maxlength="2000" :disabled="disabled" @input="update" @keydown="onKeydown" />
-      <button type="button" class="btn btn-primary composer-send" :disabled="disabled || sending || sendBlocked || !modelValue.trim()" @click="emit('send')"><Icon name="send" :size="16" /><span>{{ sending ? '发送中' : '发送' }}</span></button>
+      <button type="button" class="btn btn-primary composer-send" :disabled="disabled || sending || sendBlocked || !modelValue.trim()" @click="emit('send')"><LoadingIndicator v-if="sending" :size="18" decorative /><Icon v-else name="send" :size="16" /><span>{{ sending ? '发送中' : '发送' }}</span></button>
     </div>
     <div id="private-compose-help" class="composer-help"><span>{{ hint }}</span><span aria-live="off">{{ modelValue.length }} / 2000</span></div>
   </div>

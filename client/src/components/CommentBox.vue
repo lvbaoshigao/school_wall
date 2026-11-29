@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from './LoadingIndicator.vue'
 import { ref, watch, onBeforeUnmount, useId } from 'vue'
 import { useUserStore } from '../stores/user'
 import { useRouter } from 'vue-router'
@@ -59,7 +60,7 @@ async function submit() {
     <p :id="fieldId + '-error'" v-if="error" class="error-msg" role="alert">{{ error }}</p>
     <div class="comment-actions">
       <span :id="fieldId + '-help'" class="text-muted">{{ content.length }}/500 · Ctrl / ⌘ + Enter 发表</span>
-      <button type="submit" class="btn btn-primary btn-sm" :disabled="!content.trim() || submitting">{{ submitting ? '发送中…' : '发表评论' }}</button>
+      <button type="submit" class="btn btn-primary btn-sm" :disabled="!content.trim() || submitting"><LoadingIndicator v-if="submitting" :size="18" decorative />{{ submitting ? '发送中…' : '发表评论' }}</button>
     </div>
   </form>
 </template>

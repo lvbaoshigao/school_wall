@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import api from '../api'
 import Icon from './Icon.vue'
+import LoadingState from './LoadingState.vue'
 
 // 话题热榜：展示当前墙近 N 天各话题的互动热度，点击可切换到该话题。
 // 数据来自新增的 GET /posts/trending（服务端按 like*1 + comment*2 聚合）。
@@ -49,9 +50,7 @@ onMounted(load)
       <span class="tb-days">近 {{ days }} 天</span>
     </div>
 
-    <div v-if="loading" class="tb-skeleton" role="status" aria-label="正在加载话题热榜">
-      <div v-for="i in 4" :key="i" class="tb-skel-row"></div>
-    </div>
+    <LoadingState v-if="loading" label="正在加载话题热榜…" :size="28" />
 
     <div v-else-if="failed" class="tb-empty" role="status">
       热榜暂时不可用
@@ -182,15 +181,6 @@ onMounted(load)
   font-size: var(--font-sm);
   color: var(--text-muted);
 }
-
-.tb-skeleton { display: flex; flex-direction: column; gap: 8px; }
-.tb-skel-row {
-  height: 22px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-card-hover);
-  animation: tbSkel 1.2s ease-in-out infinite;
-}
-@keyframes tbSkel { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 
 @media (max-width: 600px) {
   .trending-board { display: none; }

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { COOKIE_CONSENT_KEY, cookieConsentHeader, hasPersistentLoginConsent, parseCookieConsent, subscribeCookieConsent } from '../utils/cookieConsent.js'
 
 const api = axios.create({
   baseURL: '/api', timeout: 10000, withCredentials: true,
@@ -17,7 +18,14 @@ export function writeStorage(key, value, storage = 'localStorage') {
   } catch { /* 禁用存储时仍允许当前标签页使用内存会话。 */ }
 }
 
-let sessionToken = readStorage('token') || ''
+// Upgrade legacy installations without leaving an unconsented durable Bearer behind.
+let sessionToken = (hasPersistentLoginConsent() ? readStorage('token') : readStorage('token', 'sessionStorage')) || readStorage('token') || ''
+function persistSessionToken() {
+  const persistent = hasPersistentLoginConsent()
+  writeStorage('token', persistent ? sessionToken : null)
+  writeStorage('token', persistent ? null : sessionToken, 'sessionStorage')
+}
+persistSessionToken()
 let sessionRevision = 0
 let refreshPromise = null
 let initialSessionPromise = null
@@ -40,7 +48,7 @@ export function setSessionToken(value, { resetContext = true } = {}) {
   const nextToken = typeof value === 'string' ? value : ''
   const previousToken = sessionToken
   sessionToken = nextToken
-  writeStorage('token', nextToken)
+  persistSessionToken()
   if (resetContext) {
     sessionRevision++
     if (nextToken) {
@@ -116,7 +124,12 @@ if (typeof window !== 'undefined') {
     if (event.key === 'sessionLoggedOut' || event.key === null) {
       sessionLoggedOut = event.key !== null && event.newValue === '1'
     }
+    if (event.key === 'sessionLoggedOut' && sessionLoggedOut) setSessionToken('')
     if (event.key === 'token' || event.key === null) {
+      // A preference withdrawal removes the durable cache, not the active session.
+      // Read authoritative storage here: removal can arrive before the preference event.
+      const durable = parseCookieConsent(readStorage(COOKIE_CONSENT_KEY))?.persistentLogin === true
+      if (!durable && event.key !== null) return
       const nextToken = event.key === null ? '' : (event.newValue || '')
       if (nextToken !== sessionToken) setSessionToken(nextToken)
     }
@@ -151,7 +164,11 @@ export function getPasswordError(value, { login = false } = {}) {
 }
 
 api.interceptors.request.use(config => {
+  // Expiring consent also removes the durable cache in a long-lived foreground tab.
+  persistSessionToken()
   config.headers = config.headers || {}
+  config.cookieConsent = config.cookiePreferenceSnapshot || cookieConsentHeader()
+  config.headers['X-Cookie-Consent'] = config.cookieConsent
   if (sessionToken && !config.headers.Authorization) config.headers.Authorization = 'Bearer ' + sessionToken
   // 同一账号换发令牌后可重试旧请求，退出或换号后的请求则直接失效。
   if (sessionToken && config.headers.Authorization === 'Bearer ' + sessionToken) config.sessionRevision = sessionRevision
@@ -170,7 +187,15 @@ function redirectTo(path) {
   window.location.replace(path)
 }
 
-api.interceptors.response.use(res => res, async error => {
+api.interceptors.response.use(async res => {
+  const writesCookie = new RegExp('^(?:/auth/(?:login|register|password)|/setup)(?:[/?]|$)').test(res.config?.url || '')
+  // A login started before withdrawal may arrive late with a persistent Set-Cookie.
+  // Repair that credential before returning it to the caller; token/account guards stay intact.
+  if (writesCookie && res.config.cookieConsent !== cookieConsentHeader()) {
+    await syncCookieConsent()
+  }
+  return res
+}, async error => {
   // blob 下载失败时也读取服务端的 JSON 错误，供原调用方兼容使用。
   if (typeof Blob !== 'undefined' && error.response?.data instanceof Blob) {
     try { error.response.data = JSON.parse(await error.response.data.text()) } catch {}
@@ -213,5 +238,50 @@ api.interceptors.response.use(res => res, async error => {
   }
   return Promise.reject(error)
 })
+
+let consentSyncPromise = null
+let consentSyncRevision = 0
+let consentSyncState = { pending: false, error: '' }
+const consentSyncListeners = new Set()
+export function getCookieConsentSyncState() { return { ...consentSyncState } }
+export function subscribeCookieConsentSync(listener) {
+  consentSyncListeners.add(listener)
+  return () => consentSyncListeners.delete(listener)
+}
+function notifyConsentSync(state) {
+  consentSyncState = state
+  for (const listener of consentSyncListeners) listener(getCookieConsentSyncState())
+}
+export function syncCookieConsent() {
+  if (consentSyncPromise) return consentSyncPromise
+  notifyConsentSync({ pending: true, error: '' })
+  const request = (async () => {
+    let revision
+    do {
+      revision = consentSyncRevision
+      const persistentLogin = hasPersistentLoginConsent()
+      await api.post('/auth/cookie-preferences', { version: 1, persistentLogin }, { skipSessionRefresh: true, cookiePreferenceSnapshot: persistentLogin ? 'v1:persistent' : 'v1:necessary' })
+    } while (revision !== consentSyncRevision)
+    notifyConsentSync({ pending: false, error: '' })
+  })().catch(error => {
+    notifyConsentSync({ pending: false, error: '本机选择已保存，但服务器尚未同步；旧的保持登录 Cookie 可能仍存在。联网后会重试，也可立即重试。' })
+    throw error
+  })
+  consentSyncPromise = request
+  const clear = () => { if (consentSyncPromise === request) consentSyncPromise = null }
+  request.then(clear, clear)
+  return request
+}
+subscribeCookieConsent(() => {
+  consentSyncRevision++
+  persistSessionToken()
+  syncCookieConsent().catch(() => {})
+})
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => { syncCookieConsent().catch(() => {}) })
+  window.addEventListener('focus', () => {
+    if (consentSyncState.error) syncCookieConsent().catch(() => {})
+  })
+}
 
 export default api

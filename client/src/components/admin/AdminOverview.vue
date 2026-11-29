@@ -1,7 +1,10 @@
 <script setup>
+import LoadingState from '../LoadingState.vue'
+import LoadingIndicator from '../LoadingIndicator.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '../../api'
 import Icon from '../Icon.vue'
+import WallSelect from '../WallSelect.vue'
 import { buildOverviewTrend, formatOverviewCount as count, formatOverviewTime, formatOverviewUptime, normalizeAdminOverview } from '../../utils/adminOverview.js'
 
 const props = defineProps({
@@ -108,26 +111,21 @@ onBeforeUnmount(() => { disposed = true; version++; request?.abort(); request = 
       </div>
       <div class="overview-controls">
         <label v-if="globalScope && wallChoices.length" class="control-label">统计范围
-          <select v-model="selectedWallId">
-            <option value="">全局</option>
-            <option v-for="wall in wallChoices" :key="wall.id" :value="String(wall.id)">{{ wall.name }}</option>
-          </select>
+          <WallSelect v-model="selectedWallId" :options="[{ value: '', label: '全局' }, ...wallChoices.map(wall => ({ value: String(wall.id), label: wall.name }))]" />
         </label>
         <label class="control-label">趋势时段
-          <select v-model.number="days"><option :value="7">近 7 天</option><option :value="30">近 30 天</option><option :value="90">近 90 天</option></select>
+          <WallSelect v-model="days" :options="[{ value: 7, label: '近 7 天' }, { value: 30, label: '近 30 天' }, { value: 90, label: '近 90 天' }]" />
         </label>
         <button type="button" class="btn btn-sm btn-secondary refresh-button" :disabled="loading" @click="loadOverview">
-          <Icon name="refresh" :size="16" />{{ loading ? '刷新中…' : '刷新' }}
+          <LoadingIndicator v-if="loading" :size="18" decorative /><Icon v-else name="refresh" :size="16" />{{ loading ? '刷新中…' : '刷新' }}
         </button>
       </div>
     </div>
-    <p class="refresh-status muted" role="status" aria-live="polite">{{ loading ? (overview ? '正在更新概览…' : '正在加载概览…') : overview ? '最近更新：' + formatOverviewTime(overview.generated_at) : '尚未加载概览' }}</p>
+    <LoadingState v-if="loading" class="refresh-status" :label="overview ? '正在更新概览…' : '正在加载概览…'" :size="28" />
+    <p v-else class="refresh-status muted" role="status" aria-live="polite">{{ overview ? '最近更新：' + formatOverviewTime(overview.generated_at) : '尚未加载概览' }}</p>
     <div v-if="error" class="overview-error" role="alert">
       <div><strong>{{ error }}</strong><p v-if="overview">当前保留上次成功加载的数据，请留意更新时间。</p></div>
       <button type="button" class="btn btn-sm btn-secondary" :disabled="loading" @click="loadOverview">重试</button>
-    </div>
-    <div v-if="loading && !overview" class="summary-grid" aria-hidden="true">
-      <div v-for="index in 6" :key="index" class="overview-card glass skeleton"><div></div><div></div><div></div></div>
     </div>
     <template v-if="overview">
       <div class="summary-grid">
@@ -144,7 +142,7 @@ onBeforeUnmount(() => { disposed = true; version++; request?.abort(); request = 
         <div class="section-head">
           <h4 id="overview-trend-title">活动趋势</h4>
           <label v-if="shownMetrics.length" class="control-label">趋势指标
-            <select v-model="metric"><option v-for="option in shownMetrics" :key="option.key" :value="option.key">{{ option.label }}</option></select>
+            <WallSelect v-model="metric" :options="shownMetrics.map(option => ({ value: option.key, label: option.label }))" />
           </label>
         </div>
         <p class="muted section-description">{{ dateRange }}（含今日）· 按服务器时区 {{ overview.range.timezone }} 的自然日统计现存记录</p>
@@ -241,7 +239,7 @@ h5 { font-size: var(--font-md); margin: 0; overflow-wrap: anywhere; }
 .muted { color: var(--text-muted); font-size: var(--font-sm); line-height: 1.65; }
 .overview-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .control-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-xs); color: var(--text-secondary); }
-.control-label select { max-width: 210px; min-height: 44px; padding: 6px 10px; font-size: var(--font-sm); }
+.control-label .wall-select { max-width: 210px; min-height: 44px; padding: 6px 10px; font-size: var(--font-sm); }
 .refresh-button { min-height: 44px; }
 .refresh-status { margin: 12px 0; min-height: 22px; }
 .overview-error { padding: 14px 16px; border: 1px solid var(--danger); color: var(--danger); border-radius: var(--radius-md); display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; overflow-wrap: anywhere; }
@@ -288,16 +286,13 @@ dd { color: var(--text-primary); font-size: var(--font-base); margin: 3px 0 0; f
 .limit-notice { color: var(--warning); font-size: var(--font-sm); margin: 12px 0; line-height: 1.65; }
 .wall-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 16px; font-size: var(--font-sm); }
 .system-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
-.skeleton { min-height: 145px; }
-.skeleton div { height: 12px; background: var(--bg-input); border-radius: var(--radius-xs); margin-bottom: 16px; width: 70%; }
-.skeleton div:nth-child(2) { height: 30px; width: 45%; }
-:where(button, select, summary, [tabindex]):focus-visible { outline: 2px solid var(--text-link); outline-offset: 3px; }
+:where(button, summary, [tabindex]):focus-visible { outline: 2px solid var(--text-link); outline-offset: 3px; }
 @media (max-width: 1000px) { .wall-grid { grid-template-columns: 1fr; } }
 @media (max-width: 600px) {
   .overview-head { display: block; }
   .overview-controls { margin-top: 12px; gap: 8px; }
   .control-label { flex: 1; min-width: 100px; }
-  .control-label select { width: 100%; max-width: 100%; }
+  .control-label .wall-select { width: 100%; max-width: 100%; }
   .overview-section { padding: 16px 12px; }
   .overview-card { padding: 14px; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

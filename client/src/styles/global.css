@@ -30,9 +30,11 @@
   --glass-mobile-filter: blur(12px) saturate(125%);
   --glass-mobile-strong-filter: blur(16px) saturate(130%);
   --nav-glass-filter: blur(24px) saturate(145%);
-  /* 液态质感只叠加静态高光，不创建额外模糊层或常驻动画。 */
+  /* 反射与折光描边共用一层背景模糊，不创建常驻动画。 */
   --glass-edge: transparent;
   --glass-sheen: transparent;
+  --glass-glow: transparent;
+  --glass-rim-opacity: 0;
   --motion-fast: 160ms;
   --motion-panel: 220ms;
   --page-ambient: #25262e;
@@ -56,7 +58,7 @@
   --text-secondary: #d2d3dc;
   /* 辅助文字也保持正文 AA 对比度，不以降低透明度制造层级。 */
   --text-muted: #c2c4cf;
-  --text-link: #acd8c3;
+  --text-link: var(--accent-dark, #acd8c3);
 
   --shadow-sm: 0 2px 8px rgba(10, 11, 18, 0.1);
   --shadow-md: 0 8px 32px rgba(10, 11, 18, 0.15);
@@ -133,18 +135,19 @@
 
   /* 主题色：由 stores/settings.js 写到 <html> 上，未登录时用这里的默认值。
      全站的主按钮、选中态、焦点环都从这两个色标派生，换主题色只需改这里。 */
-  --accent-1: #397d72;
-  --accent-2: #2d655c;
+  --accent-source: #397d72;
+  --accent-1: var(--accent-dark, #acd8c3);
+  --accent-2: var(--btn-fill-hover);
   --accent-shadow-rgb: 28, 72, 56;
 
   /* 主操作采用稳定的实心主题色；悬停压深，保持白字对比度。 */
-  --btn-fill: var(--accent-1);
-  --btn-fill-hover: var(--accent-2);
+  --btn-fill: #397d72;
+  --btn-fill-hover: #2d655c;
   --btn-ring: rgba(255, 255, 255, 0.16);
   --btn-shadow: 0 2px 8px rgba(var(--accent-shadow-rgb), 0.3);
   --btn-shadow-hover: 0 6px 18px rgba(var(--accent-shadow-rgb), 0.42);
   /* 焦点环 / 选中态底色，同样跟随主题色 */
-  --focus-ring: #8bc7ae;
+  --focus-ring: var(--accent-dark, #8bc7ae);
   --accent-soft: color-mix(in srgb, var(--accent-1) 18%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-1) 50%, transparent);
 
@@ -257,6 +260,26 @@ html[data-high-contrast='on'] .navbar .nav-inner { background: var(--surface-rai
   }
 }
 
+/* Resolve mode-dependent aliases on body so inherited root variables do not freeze dark colors. */
+body {
+  --primary: var(--accent-1);
+  --primary-light: var(--text-link);
+  --primary-dark: var(--accent-2);
+  --accent: var(--accent-1);
+  --accent-light: var(--text-link);
+  --accent-soft: color-mix(in srgb, var(--accent-1) 18%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent-1) 50%, transparent);
+  --border-accent: color-mix(in srgb, var(--accent-1) 20%, transparent);
+  --glass-reflection:
+    radial-gradient(ellipse at 0% 0%, var(--glass-sheen), transparent 58%),
+    linear-gradient(135deg, transparent 38%, var(--glass-glow) 70%, transparent 100%);
+  --glass-card-shadow: var(--shadow-md);
+  --glass-panel-shadow: var(--shadow-lg);
+  --glass-card-depth: inset 0 -1px 0 var(--glass-glow), inset 0 0 24px var(--glass-glow);
+  --glass-card-highlight: var(--glass-highlight), var(--glass-card-depth);
+  --glass-card-hover-shadow: var(--shadow-lg);
+}
+
 /* ----- 亮色主题 ----- */
 body.light-theme {
   color-scheme: light;
@@ -276,7 +299,8 @@ body.light-theme {
   --navbar-shell-shadow: 0 10px 28px rgba(29, 30, 38, 0.12);
   --page-ambient: #ebeaf0;
   --overlay: rgba(28, 29, 35, 0.52);
-  --focus-ring: #266b59;
+  --accent-1: var(--accent-light-mode, #2b6c5e);
+  --focus-ring: var(--accent-light-mode, #266b59);
   --danger: #a4403f;
   --success: #2d6f48;
   --warning: #8c6228;
@@ -293,7 +317,7 @@ body.light-theme {
   --text-primary: #252630;
   --text-secondary: #50525e;
   --text-muted: #575966;
-  --text-link: #2b6c5e;
+  --text-link: var(--accent-light-mode, #2b6c5e);
 
   --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.08);
@@ -302,12 +326,31 @@ body.light-theme {
 
 /* 默认启用；data 属性尚未初始化时也保持相同外观，避免首屏跳变。 */
 :where(html:not([data-liquid-glass='off'])) body {
-  --glass-edge: rgba(255, 255, 255, 0.17);
-  --glass-sheen: rgba(255, 255, 255, 0.055);
+  --surface-card: rgba(18, 24, 34, 0.62);
+  --surface-panel: rgba(24, 30, 40, 0.76);
+  --glass-filter: blur(26px) saturate(160%);
+  --glass-strong-filter: blur(34px) saturate(165%);
+  --glass-mobile-filter: blur(16px) saturate(145%);
+  --glass-mobile-strong-filter: blur(20px) saturate(150%);
+  --glass-edge: rgba(255, 255, 255, 0.3);
+  --glass-sheen: rgba(255, 255, 255, 0.085);
+  --glass-glow: rgba(190, 218, 255, 0.045);
+  --glass-rim-opacity: 1;
+  --glass-card-shadow: 0 10px 32px rgba(4, 9, 18, 0.24), 0 2px 6px rgba(4, 9, 18, 0.12);
+  --glass-panel-shadow: 0 18px 52px rgba(4, 9, 18, 0.32), 0 4px 12px rgba(4, 9, 18, 0.16);
+  --glass-card-hover-shadow: 0 14px 38px rgba(4, 9, 18, 0.3), 0 3px 8px rgba(4, 9, 18, 0.16);
 }
 :where(html:not([data-liquid-glass='off'])) body.light-theme {
-  --glass-edge: rgba(255, 255, 255, 0.88);
-  --glass-sheen: rgba(255, 255, 255, 0.3);
+  --surface-card: rgba(255, 255, 255, 0.6);
+  --surface-panel: rgba(255, 255, 255, 0.76);
+  --glass-edge: rgba(255, 255, 255, 0.95);
+  --glass-sheen: rgba(255, 255, 255, 0.42);
+  --glass-glow: rgba(255, 255, 255, 0.14);
+  --text-secondary: #424550;
+  --text-muted: #4c4f5d;
+  --glass-card-shadow: 0 10px 30px rgba(25, 38, 58, 0.12), 0 2px 6px rgba(25, 38, 58, 0.06);
+  --glass-panel-shadow: 0 18px 48px rgba(25, 38, 58, 0.17), 0 4px 12px rgba(25, 38, 58, 0.08);
+  --glass-card-hover-shadow: 0 14px 38px rgba(25, 38, 58, 0.17), 0 3px 8px rgba(25, 38, 58, 0.08);
 }
 html[data-liquid-glass='off'] body {
   --navbar-shell-highlight: transparent;
@@ -386,25 +429,46 @@ html[data-app-layout='conversation'] .back-to-top { display: none; }
 }
 
 /* ----- 毛玻璃卡片 ----- */
+.glass, .glass-strong { position: relative; }
 .glass {
   background: var(--surface-card);
-  background-image: linear-gradient(145deg, var(--glass-sheen), transparent 52%);
+  background-image: var(--glass-reflection);
+  background-clip: padding-box;
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md), var(--glass-highlight);
+  box-shadow: var(--glass-card-shadow), var(--glass-card-highlight);
   transition: box-shadow var(--motion-panel) var(--ease), background-color var(--motion-panel) var(--ease), border-color var(--motion-panel) var(--ease);
 }
 
 .glass-strong {
   background: var(--surface-panel);
-  background-image: linear-gradient(145deg, var(--glass-sheen), transparent 52%);
+  background-image: var(--glass-reflection);
+  background-clip: padding-box;
   -webkit-backdrop-filter: var(--glass-strong-filter);
   backdrop-filter: var(--glass-strong-filter);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg), var(--glass-highlight);
+  box-shadow: var(--glass-panel-shadow), var(--glass-card-highlight);
+}
+
+/* 只绘制 1px 的折光边缘，不遮挡内容、拦截点击或增加模糊合成层。 */
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  :is(.glass, .glass-strong)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(145deg, var(--glass-edge), transparent 32%, var(--glass-glow) 50%, transparent 68%, var(--glass-edge));
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    opacity: var(--glass-rim-opacity);
+    pointer-events: none;
+  }
 }
 
 /* 标题、搜索和设置侧栏复用同一表面，不增加嵌套模糊层。 */
@@ -429,6 +493,11 @@ html[data-high-contrast='on'] body {
   --glass-mobile-strong-filter: none;
   --glass-edge: transparent;
   --glass-sheen: transparent;
+  --glass-glow: transparent;
+  --glass-rim-opacity: 0;
+  --glass-card-shadow: var(--shadow-md);
+  --glass-panel-shadow: var(--shadow-lg);
+  --glass-card-hover-shadow: var(--shadow-lg);
   --navbar-shell-highlight: transparent;
   --navbar-shell-sheen: transparent;
 }
@@ -452,6 +521,11 @@ html[data-high-contrast='on'] body {
     --glass-mobile-strong-filter: none;
     --glass-edge: transparent;
     --glass-sheen: transparent;
+    --glass-glow: transparent;
+    --glass-rim-opacity: 0;
+    --glass-card-shadow: var(--shadow-md);
+    --glass-panel-shadow: var(--shadow-lg);
+    --glass-card-hover-shadow: var(--shadow-lg);
     --navbar-shell-highlight: transparent;
     --navbar-shell-sheen: transparent;
   }
@@ -468,6 +542,11 @@ html[data-high-contrast='on'] body {
     --glass-mobile-strong-filter: none;
     --glass-edge: transparent;
     --glass-sheen: transparent;
+    --glass-glow: transparent;
+    --glass-rim-opacity: 0;
+    --glass-card-shadow: var(--shadow-md);
+    --glass-panel-shadow: var(--shadow-lg);
+    --glass-card-hover-shadow: var(--shadow-lg);
     --navbar-shell-highlight: transparent;
     --navbar-shell-sheen: transparent;
   }
@@ -885,26 +964,6 @@ body.light-theme ::-webkit-scrollbar-thumb:hover {
   background-clip: content-box;
 }
 
-/* ----- 加载状态 ----- */
-.loading {
-  text-align: center;
-  padding: 32px;
-  color: var(--text-muted);
-}
-
-.loading::after {
-  content: '';
-  display: inline-block;
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--border-strong);
-  border-top-color: var(--text-primary);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  margin-left: 8px;
-  vertical-align: middle;
-}
-
 /* ----- 错误消息 ----- */
 .error-msg {
   background: color-mix(in srgb, var(--danger) 15%, transparent);
@@ -934,10 +993,8 @@ body.light-theme .ok-msg {
   color: #1d7a44;
 }
 
-/* ----- 三态（加载 / 空 / 错误）统一规范 -----
-   原先三种形态并存：Home/Votes 用 SkeletonCard、WallSelect/Profile 用裸文字
-   「加载中...」、Navbar 用转圈；空状态有 .empty-state / .empty / 内联 padding 三套。
-   这里把容器与文案层级固定下来，各页只传内容，不再各自发明样式。 */
+/* ----- 空 / 错误状态 -----
+   加载状态统一使用 LoadingState / LoadingIndicator 的实心多边形动画。 */
 .state-block {
   display: flex;
   flex-direction: column;
@@ -970,13 +1027,6 @@ body.light-theme .ok-msg {
 
 .state-block.state-error .state-icon { color: var(--danger); opacity: 0.7; }
 
-/* 骨架屏之间的间距，统一走这里 */
-.skeleton-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
 /* ----- 弹窗 ----- */
 .modal-overlay {
   position: fixed;
@@ -991,7 +1041,7 @@ body.light-theme .ok-msg {
 /* 确认框只在出现时短暂过渡，不改变弹窗业务或路由缓存生命周期。 */
 .confirm-overlay .confirm-modal.glass-strong {
   background: var(--surface-panel);
-  background-image: linear-gradient(145deg, var(--glass-sheen), transparent 52%);
+  background-image: var(--glass-reflection);
   animation: panelReveal var(--motion-panel) var(--ease) both;
 }
 @keyframes panelReveal {
@@ -1026,10 +1076,6 @@ html[data-reduce-motion='on'] :is(.btn, .post-card .post-actions .action-btn):is
 @keyframes slideDown {
   from { opacity: 0; transform: translateX(-50%) translateY(-20px); }
   to { opacity: 1; transform: translateX(-50%) translateY(0); }
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
 }
 
 /* 点赞动画 */

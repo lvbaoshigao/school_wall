@@ -3,7 +3,7 @@ import { ref, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount, com
 import { useRouter } from 'vue-router'
 import api from '../api'
 import PostCard from '../components/PostCard.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import EmptyState from '../components/EmptyState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import TrendingBoard from '../components/TrendingBoard.vue'
@@ -130,6 +130,12 @@ const wallInfoLoading = ref(false)
 
 const WALL_ROLE_LABEL = { owner: '墙主', admin: '校园墙管理员', tree_hole: '树洞志愿者', member: '成员' }
 const myRoleLabel = computed(() => WALL_ROLE_LABEL[wallInfo.value?.my_role] || '')
+const canManageWall = computed(() => !!wallStore.currentWallId && (
+  wallStore.canHere('wall.stats.view') || wallStore.canHere('wall.member.view') || wallStore.canHere('wall.edit')
+))
+function openWallManagement() {
+  if (wallStore.currentWallId) router.push({ path: '/wall/manage', query: { panel: 'overview' } })
+}
 
 async function loadWallInfo() {
   const id = wallStore.currentWallId
@@ -207,7 +213,7 @@ onDeactivated(() => {
   <div class="home">
     <!-- 话题分类入口（桌面收起左栏 / 移动弹出抽屉） -->
     <div class="home-topbar">
-      <div class="feed-heading"><h1>校园动态</h1><p class="text-muted">分享近况，也听听身边的声音</p></div>
+      <div class="feed-heading"><h1>校园动态</h1></div>
       <button class="btn btn-secondary btn-sm topic-toggle" @click="toggleCategorySidebar"
               :aria-expanded="mobileTopics ? showTopicDrawer : showCategorySidebar" :aria-controls="mobileTopics ? 'topic-drawer' : 'topic-panel'"
               title="话题分类">
@@ -246,15 +252,7 @@ onDeactivated(() => {
 
       <!-- 右侧帖子列表 -->
       <section class="posts-area" :aria-busy="loading" aria-label="校园帖子">
-        <!-- 骨架屏加载 -->
-        <template v-if="loading">
-          <!-- 骨架屏间距统一走 .skeleton-stack（gap 12px，与帖子列表一致）。
-               原先卡片与 8px 垫片是两个并列 v-for：4 张卡片先全部零间距堆叠，
-               32px 垫片全落在列表末尾 —— 加载期布局与加载后对不上。 -->
-          <div class="skeleton-stack">
-            <SkeletonCard v-for="i in 4" :key="i" :lines="3" />
-          </div>
-        </template>
+        <LoadingState v-if="loading" label="正在加载校园动态…" />
 
         <ErrorState v-else-if="loadError" role="alert" :title="loadError" @retry="loadPosts(requestedPage)" />
         <template v-else>
@@ -288,13 +286,14 @@ onDeactivated(() => {
       <!-- 右栏：校园墙介绍 + 话题热榜 -->
       <aside v-if="wallInfo || wallInfoLoading" class="wall-sidebar" aria-label="校园墙介绍">
         <div class="glass wall-sidebar-card">
-          <div class="sidebar-title">校园墙</div>
-
-          <div v-if="wallInfoLoading" class="wall-loading">
-            <div class="wall-skel wall-skel-title"></div>
-            <div class="wall-skel"></div>
-            <div class="wall-skel wall-skel-short"></div>
+          <div class="sidebar-title wall-sidebar-heading">
+            <span>校园墙</span>
+            <button v-if="canManageWall" class="wall-settings-btn" type="button" title="校园墙设置" aria-label="校园墙设置" @click="openWallManagement">
+              <Icon name="settings" :size="15" />
+            </button>
           </div>
+
+          <LoadingState v-if="wallInfoLoading" label="正在加载校园墙…" :size="24" />
 
           <template v-else-if="wallInfo">
             <div class="wall-name">{{ wallInfo.name }}</div>
@@ -374,9 +373,8 @@ onDeactivated(() => {
 .topic-toggle { flex-shrink: 0; min-width: 44px; min-height: 44px; }
 
 /* 话题分类入口：与它控制的左栏同侧 */
-.home-topbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-5); padding: var(--space-4) var(--space-5); background: var(--surface-card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.feed-heading h1 { font-size: var(--font-2xl); letter-spacing: -.035em; margin-bottom: var(--space-1); }
-.feed-heading p { font-size: var(--font-sm); }
+.home-topbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.feed-heading h1 { margin: 0; font-size: var(--font-lg); letter-spacing: -.02em; }
 .topic-toggle { border-radius: var(--radius-pill); }
 
 /* 搜索栏（已移除，功能迁移至顶栏与 /search 页） */
@@ -449,14 +447,17 @@ onDeactivated(() => {
 .sidebar-divider { height: 1px; background: var(--border); margin: 4px 2px; }
 .category-list { display: flex; flex-direction: column; gap: 4px; }
 .cat-btn {
-  padding: 8px 10px; border: none; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text-secondary); font-size: 14px; cursor: pointer; transition: all 0.2s;
+  position: relative; min-height: 44px; padding: 8px 14px; border: none; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-secondary); font-size: 14px; cursor: pointer; transition: color 0.2s, background 0.2s;
   text-align: left; white-space: nowrap;
 }
-.cat-btn { min-height: 44px; }
+.cat-btn::before {
+  content: ''; position: absolute; left: 0; top: 50%; width: 3px; height: 18px;
+  border-radius: var(--radius-pill); background: var(--accent-1); transform: translateY(-50%); opacity: 0; pointer-events: none;
+}
 .cat-btn:hover { background: var(--bg-card-hover); color: var(--text-primary); }
-.cat-btn.active { background: var(--accent-soft); color: var(--text-primary); font-weight: 600; border-left: 3px solid var(--accent-1); }
-.hot-btn.active { background: var(--accent-soft); border-left: 3px solid var(--accent-1); color: var(--text-link); }
+.cat-btn.active { background: transparent; color: var(--text-link); font-weight: 600; }
+.cat-btn.active::before { opacity: 1; }
 .posts-area { flex: 1; min-width: 0; width: 100%; }
 
 /* 右栏：校园墙介绍 + 话题热榜。与左分类栏一样 sticky，跟随滚动停在顶栏下方 */
@@ -473,6 +474,9 @@ onDeactivated(() => {
   padding: var(--space-4);
   border-radius: var(--radius-lg);
 }
+.wall-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wall-settings-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-secondary); background: transparent; cursor: pointer; }
+.wall-settings-btn:hover, .wall-settings-btn:focus-visible { color: var(--text-primary); background: var(--bg-input-focus); border-color: var(--accent-line); }
 .wall-name { font-size: 17px; font-weight: 700; margin-bottom: 6px; word-break: break-word; }
 .wall-desc {
   font-size: 13px; line-height: 1.6; color: var(--text-secondary);
@@ -499,11 +503,6 @@ onDeactivated(() => {
 .wall-meta-row dd { min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); text-align: right; word-break: break-word; }
 .wall-action { width: 100%; }
 
-.wall-loading { display: flex; flex-direction: column; gap: 8px; }
-.wall-skel { height: 12px; border-radius: var(--radius-xs); background: var(--bg-card-hover); animation: wallSkel 1.2s ease-in-out infinite; }
-.wall-skel-title { height: 18px; width: 60%; }
-.wall-skel-short { width: 40%; }
-@keyframes wallSkel { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 .posts-list { display: flex; flex-direction: column; gap: 12px; }
 .pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 24px 0; }
 .pagination .text-muted { white-space: nowrap; }
@@ -539,15 +538,12 @@ onDeactivated(() => {
 }
 
 @media (max-width: 768px) {
+  .home-topbar { margin-bottom: var(--space-3); }
+  .feed-heading { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-4); background: var(--surface-card); border: 1px solid var(--border); border-radius: var(--radius-pill); }
+  .feed-heading h1 { margin: 0; font-size: var(--font-base); letter-spacing: 0; }
   .main-layout { flex-direction: column; }
   .wall-sidebar { flex-direction: column; }
   .wall-sidebar-card, .wall-sidebar :deep(.trending-board) { min-width: 0; width: 100%; }
   .category-sidebar { display: none; }
-  .category-sidebar { width: 100%; position: static; padding: 12px; }
-  .category-list { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
-  .cat-btn { padding: 8px 14px; white-space: nowrap; border-left: none; border-bottom: 3px solid transparent; }
-  .cat-btn.active { border-left: none; border-bottom: 3px solid var(--accent-1); }
-  .hot-btn.active { border-left: none; border-bottom: 3px solid var(--accent-1); }
-  .sidebar-divider { display: none; }
 }
 </style>

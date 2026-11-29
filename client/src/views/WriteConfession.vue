@@ -1,4 +1,6 @@
 <script setup>
+import LoadingState from '../components/LoadingState.vue'
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, watch, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import api, { getApiErrorMessage } from '../api'
@@ -123,7 +125,7 @@ async function submit() {
       <div class="success-icon"><Icon name="check-circle" :size="40" /></div>
       <h2>{{ direct ? '实名直接表白已送出！' : '表白信已送出！' }}</h2>
       <p class="text-muted">对方会在收件箱中收到你的信</p>
-      <p class="text-muted">正在跳转到收件箱...</p>
+      <LoadingState label="正在跳转到收件箱…" :size="28" />
     </div>
 
     <div v-else class="confession-card glass-strong">
@@ -171,7 +173,7 @@ async function submit() {
               </div>
             </button>
           </div>
-          <p v-if="searching" role="status" class="search-empty text-muted">正在搜索收件人…</p>
+          <LoadingState v-if="searching" label="正在搜索收件人…" :size="28" />
           <p v-else-if="searchError" role="alert" class="state-error">{{ searchError }}</p>
           <div v-else-if="searchQuery.trim().length > 0 && searchResults.length === 0" class="search-empty text-muted">
             未找到用户
@@ -223,7 +225,7 @@ async function submit() {
       <div v-else class="anonymous-notice" role="note">本次为实名直接表白，对方会知道是你。确认收信人后点击下方按钮发送。</div>
       </fieldset>
       <button class="btn btn-primary submit-button" :disabled="loading || !active || !wallId || !selectedUser || (!direct && !content.trim())" @click="submit">
-        {{ loading ? '发送中…' : direct ? '实名直接表白' : '发送表白信' }}
+        <LoadingIndicator v-if="loading" :size="18" decorative />{{ loading ? '发送中…' : direct ? '实名直接表白' : '发送表白信' }}
       </button>
     </div>
   </div>

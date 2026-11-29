@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../api'
 import PostCard from '../components/PostCard.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import Icon from '../components/Icon.vue'
 
@@ -69,11 +69,7 @@ onBeforeUnmount(() => { disposed = true; requestId++; controller?.abort() })
       <p class="text-muted">留住想再读一遍的校园故事<span v-if="!loading && !error"> · {{ total }} 篇</span></p>
     </div>
 
-    <template v-if="loading">
-      <div class="skeleton-wrap" aria-busy="true" aria-label="正在加载收藏">
-        <SkeletonCard v-for="i in 3" :key="i" :lines="3" />
-      </div>
-    </template>
+    <LoadingState v-if="loading" label="正在加载收藏…" />
 
     <ErrorState v-else-if="error" role="alert" :title="error" @retry="loadBookmarks(requestedPage)" />
     <template v-else>
@@ -113,5 +109,4 @@ onBeforeUnmount(() => { disposed = true; requestId++; controller?.abort() })
 
 .posts-list { display: flex; flex-direction: column; gap: 12px; }
 .pagination { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-3); padding: var(--space-5) 0; font-variant-numeric: tabular-nums; }
-.skeleton-wrap { display: flex; flex-direction: column; gap: 12px; }
 </style>

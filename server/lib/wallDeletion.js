@@ -139,6 +139,11 @@ function deleteWallData(db, plan) {
     db.prepare('DELETE FROM messages WHERE ' + messageWhere).run(...messageParams);
     db.prepare('DELETE FROM user_reports WHERE wall_id=?').run(wallId);
     db.prepare('DELETE FROM user_permissions WHERE wall_id=?').run(wallId);
+    // 邀请数据不计入旧版 19 项 counts 合同，但必须随墙一起清理，避免
+    // 重建同名墙后旧邀请码或站内邀请再次生效。
+    try { db.prepare('DELETE FROM wall_invite_managers WHERE wall_id=?').run(wallId); } catch {}
+    try { db.prepare('DELETE FROM wall_invites WHERE wall_id=?').run(wallId); } catch {}
+    try { db.prepare('DELETE FROM wall_invitations WHERE wall_id=?').run(wallId); } catch {}
     db.prepare('DELETE FROM posts WHERE wall_id=?').run(wallId);
     db.prepare('DELETE FROM votes WHERE wall_id=?').run(wallId);
     db.prepare('DELETE FROM wall_members WHERE wall_id=?').run(wallId);

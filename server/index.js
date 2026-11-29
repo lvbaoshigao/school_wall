@@ -4,6 +4,7 @@ const compression = require('compression');
 const fs = require('fs');
 const path = require('path');
 const { initDB, getWrapper, getSetting } = require('./db');
+const { migrateWallInvitations } = require('./lib/wallInvitations');
 const { authRequired, getRateUserId } = require('./middleware/auth');
 const { readPrefs } = require('./lib/prefs');
 const visits = require('./lib/visits');
@@ -96,6 +97,7 @@ function createRateLimiter(windowMs, maxRequests, name = '', keyOf = rateKey) {
 async function main() {
   const config = loadConfig();
   const db = await initDB({ deferInitialSave: true });
+  migrateWallInvitations(db);
   const app = express();
   // 默认会在每个响应上发 `X-Powered-By: Express`，白送框架指纹给扫描器。
   app.disable('x-powered-by');
@@ -276,6 +278,7 @@ a:hover{text-decoration:underline}
   // 必须挂在 walls 之前：它的路径都是 /admin/... 两段以上，
   // 与 walls.js 的 /:id 不冲突，但顺序写在前面语义更清楚。
   app.use('/api/walls', require('./routes/wallAdmin'));
+  app.use('/api/walls', require('./routes/wallInvitations'));
   app.use('/api/walls', require('./routes/walls'));
   app.use('/api/posts', require('./routes/posts'));
   app.use('/api/messages', require('./routes/messages'));

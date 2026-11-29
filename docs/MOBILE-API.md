@@ -398,6 +398,6 @@ TypeScript 的 NodeNext/Bundler 消费 .mjs 时，会通过 [mobile-client.d.mts
 
 ## 契约维护与当前限制
 
-完整 SDK 操作目录由 `node sdk/generate-v1-operations.cjs` 从规范生成；`--check` 只检查版本一致性，不写入文件。当前规范覆盖 171 个操作，其中 156 个提供公共 SDK 目录入口，13 个看板票据或内部操作明确排除，另排除 2 个网页 Cookie 会话操作。SDK 回归测试保留在 sdk/test，可运行 node --test sdk/test/*.mjs；生成一致性检查不写文件。服务端测试使用隔离临时 DATA_DIR，运行 npm test --prefix server；网页回归运行 npm test --prefix client，构建检查运行 npm run build --prefix client。不要用真实生产数据库启动服务来代替隔离验收。
+完整 SDK 操作目录由 `node sdk/generate-v1-operations.cjs` 从规范生成；`--check` 只检查版本一致性，不写入文件。当前规范覆盖 171 个操作，其中 156 个提供公共 SDK 目录入口，13 个看板票据或内部操作明确排除，另排除 2 个网页 Cookie 会话操作。生成一致性检查可运行 node sdk/generate-v1-operations.cjs --check，不写文件；网页构建检查运行 npm run build --prefix client。不要用真实生产数据库启动服务来代替隔离验收。
 
 当前限制：移动 SDK 不自动刷新 token；无离线冲突合并、后台推送、WebSocket 或设备管理；历史本地时间缺少 offset；after 不包含既有消息的变更事件；朋友列表及墙列表仍是原有数组而不是统一分页；帖子搜索 total 是截断数量。调用方应按 capabilities/真实端点工作，不将文档或 SDK 视为未来功能承诺。

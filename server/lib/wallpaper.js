@@ -113,7 +113,7 @@ function createWallpaperService({
       return await Promise.race([(async () => {
         let response;
         try {
-          response = await fetchImpl(url, { signal: controller.signal, redirect: 'error', headers: { Accept: contentType } });
+          response = await fetchImpl(url, { method: 'GET', signal: controller.signal, redirect: 'error', headers: { Accept: contentType } });
         } catch (error) {
           throw upstreamError('Wallpaper upstream request failed', error);
         }

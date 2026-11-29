@@ -1,4 +1,6 @@
 <script setup>
+import LoadingState from '../components/LoadingState.vue'
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -114,7 +116,7 @@ onMounted(async () => {
 
     <!-- 我加入的 -->
     <div v-if="tab === 'mine'">
-      <p v-if="mineLoading" class="loading" role="status">正在加载校园墙…</p>
+      <LoadingState v-if="mineLoading" label="正在加载校园墙…" />
       <div v-else-if="myWalls.length === 0" class="empty glass">
         你还没有加入任何校园墙。去「发现校园墙」加入一个吧！
       </div>
@@ -137,7 +139,7 @@ onMounted(async () => {
         <input aria-label="搜索校园墙名称" v-model="q" placeholder="搜索校园墙名称" @keyup.enter="loadDiscover" />
         <button class="btn btn-secondary btn-sm" @click="loadDiscover">搜索</button>
       </div>
-      <div v-if="loading" class="loading">加载中...</div>
+      <LoadingState v-if="loading" label="正在加载可加入的校园墙…" />
       <div v-else>
         <div v-if="discover.length === 0" class="empty glass">暂无可加入的校园墙</div>
         <div v-for="w in discover" :key="w.id" class="wall-card glass">
@@ -171,7 +173,7 @@ onMounted(async () => {
         <input id="wall-apply-description" maxlength="500" v-model="applyDesc" placeholder="一句话介绍" />
       </div>
       <button class="btn btn-primary" :disabled="applyLoading" @click="submitApply">
-        {{ applyLoading ? '提交中...' : '提交建墙申请' }}
+        <LoadingIndicator v-if="applyLoading" :size="18" decorative />{{ applyLoading ? '提交中...' : '提交建墙申请' }}
       </button>
     </div>
   </div>
@@ -216,7 +218,6 @@ onMounted(async () => {
   background: rgba(255,107,107,0.2); border: 1px solid rgba(255,107,107,0.3);
   color: var(--danger-light); padding: 10px 14px; border-radius: var(--radius-sm); font-size: 0.875rem; margin-bottom: 12px;
 }
-.loading { text-align: center; color: var(--text-secondary); padding: 20px; }
 
 /* 与校园墙主题保持一致，并为状态反馈留出可读空间。 */
 .state-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; margin: 12px 0; border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius: var(--radius-md); background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--text-primary); line-height: 1.6; }

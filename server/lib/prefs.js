@@ -53,7 +53,7 @@ const PREF_SCHEMA = {
   liquid_glass:      { type: 'bool', def: true },
 
   // ===== 外观与聊天 =====
-  accent: { type: 'enum', values: ['indigo', 'teal', 'forest', 'amber', 'rose', 'slate'], def: 'teal' },
+  accent: { type: 'accent', values: ['indigo', 'teal', 'forest', 'amber', 'rose', 'slate'], def: 'teal' },
   theme_mode:        { type: 'enum', values: ['system', 'light', 'dark'], def: 'system' },
   wallpaper_enabled: { type: 'bool', def: true },
   wallpaper_source:  { type: 'enum', values: ['bing', 'local'], def: 'bing' },
@@ -79,6 +79,16 @@ const PREF_SCOPES = Object.freeze({
 
 const isPrefsObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
 
+// 与前端 normalizeAccent 保持一致，只接受不带透明度的 HEX 与现有预设。
+function normalizeAccent(value) {
+  if (typeof value !== 'string') return null;
+  if (PREF_SCHEMA.accent.values.includes(value)) return value;
+  const hex = value.trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(hex)) return hex;
+  if (/^#[0-9a-f]{3}$/.test(hex)) return '#' + [...hex.slice(1)].map(char => char + char).join('');
+  return null;
+}
+
 // 把存储值 + 默认值合并成完整、类型正确的偏好对象
 function mergePrefs(stored) {
   const src = isPrefsObject(stored) ? stored : {};
@@ -87,6 +97,8 @@ function mergePrefs(stored) {
     const raw = Object.prototype.hasOwnProperty.call(src, key) ? src[key] : undefined;
     if (spec.type === 'bool') {
       out[key] = typeof raw === 'boolean' ? raw : spec.def;
+    } else if (spec.type === 'accent') {
+      out[key] = normalizeAccent(raw) ?? spec.def;
     } else if (spec.type === 'enum') {
       out[key] = spec.values.includes(raw) ? raw : spec.def;
     } else {
@@ -105,6 +117,8 @@ function sanitizePrefs(input) {
     const raw = src[key];
     if (spec.type === 'bool' && typeof raw === 'boolean') {
       out[key] = raw;
+    } else if (spec.type === 'accent' && normalizeAccent(raw) !== null) {
+      out[key] = normalizeAccent(raw);
     } else if (spec.type === 'enum' && spec.values.includes(raw)) {
       out[key] = raw;
     }
@@ -118,7 +132,8 @@ function getPrefsSchema() {
   for (const [key, spec] of Object.entries(PREF_SCHEMA)) {
     const scope = Object.keys(PREF_SCOPES).find(name => name !== 'all' && PREF_SCOPES[name].includes(key));
     schema[key] = { type: spec.type, default: spec.def, scope };
-    if (spec.type === 'enum') schema[key].values = [...spec.values];
+    if (spec.values) schema[key].values = [...spec.values];
+    if (spec.type === 'accent') schema[key].format = '#RGB or #RRGGBB';
   }
   return {
     version: 1, schema, defaults: mergePrefs({}),

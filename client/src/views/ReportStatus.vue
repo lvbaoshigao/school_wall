@@ -1,4 +1,5 @@
 <script setup>
+import LoadingState from '../components/LoadingState.vue'
 import { ref, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
@@ -57,7 +58,7 @@ onBeforeUnmount(() => { disposed = true; loadVersion++; controller?.abort() })
   <div class="status-page">
     <button class="btn btn-secondary btn-sm mb-2" @click="router.push('/')"><Icon name="chevron-left" :size="15" />返回首页</button>
 
-    <div v-if="loading" class="loading">加载中</div>
+    <LoadingState v-if="loading" label="正在加载举报进度…" />
 
     <p v-else-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="loadReport">重试</button></p>
     <div v-else-if="notFound" class="not-found glass-strong">

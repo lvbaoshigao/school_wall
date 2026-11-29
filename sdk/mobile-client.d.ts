@@ -72,7 +72,8 @@ export interface Preferences {
   badge_interaction: boolean; badge_announcement: boolean; badge_system: boolean; badge_report: boolean;
   unread_interval: '0' | '15' | '30' | '60' | '300'; notify_on_comment: boolean; notify_on_like: boolean;
   reduce_motion: boolean; high_contrast: boolean; always_focus_ring: boolean; disable_blur: boolean; liquid_glass: boolean;
-  accent: 'indigo' | 'teal' | 'forest' | 'amber' | 'rose' | 'slate';
+  /** Preset or #RGB/#RRGGBB; custom HEX is trimmed and normalized to lowercase #rrggbb by the server. */
+  accent: 'indigo' | 'teal' | 'forest' | 'amber' | 'rose' | 'slate' | `#${string}`;
   theme_mode: 'system' | 'light' | 'dark'; wallpaper_enabled: boolean; wallpaper_source: 'bing' | 'local';
   chat_send_shortcut: 'enter' | 'modifier'; chat_density: 'comfortable' | 'compact';
   chat_show_timestamps: boolean; chat_poll_interval: '10' | '20' | '30' | '60';
@@ -80,7 +81,8 @@ export interface Preferences {
 export type PreferenceKey = keyof Preferences;
 export type PreferenceDefinition =
   | { type: 'bool'; default: boolean; scope: Exclude<PreferenceScope, 'all'> }
-  | { type: 'enum'; default: string; values: string[]; scope: Exclude<PreferenceScope, 'all'> };
+  | { type: 'enum'; default: string; values: string[]; scope: Exclude<PreferenceScope, 'all'> }
+  | { type: 'accent'; default: Preferences['accent']; values: string[]; format: '#RGB or #RRGGBB'; scope: 'appearance' };
 export interface PreferencesSchema {
   version: 1; schema: Record<PreferenceKey, PreferenceDefinition>; defaults: Preferences;
   scopes: Record<PreferenceScope, PreferenceKey[]>;

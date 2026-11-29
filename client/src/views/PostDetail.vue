@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, watch, onBeforeUnmount, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -12,7 +13,7 @@ import AvatarIcon from '../components/AvatarIcon.vue'
 import Lightbox from '../components/Lightbox.vue'
 import Icon from '../components/Icon.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import ErrorState from '../components/ErrorState.vue'
 
 const route = useRoute()
@@ -182,7 +183,7 @@ onBeforeUnmount(() => { disposed = true; requestId++; commentsRequest++; control
 </script>
 
 <template>
-  <div v-if="loading" class="detail-page skeleton-stack" role="status" aria-label="正在加载帖子"><SkeletonCard :lines="5" /><SkeletonCard :lines="3" /></div>
+  <LoadingState v-if="loading" class="detail-page" label="正在加载帖子…" />
   <div v-else-if="error" class="detail-page"><ErrorState role="alert" :title="error" @retry="loadPost" /><RouterLink class="btn btn-secondary" to="/">返回校园动态</RouterLink></div>
   <div class="detail-page" v-else-if="post">
     <button class="btn btn-secondary btn-sm mb-2" @click="router.push('/')"><Icon name="chevron-left" :size="15" />返回</button>
@@ -250,7 +251,7 @@ onBeforeUnmount(() => { disposed = true; requestId++; commentsRequest++; control
       <p v-if="commentsError" class="error-msg" role="alert">{{ commentsError }} <button class="btn btn-secondary btn-sm" @click="loadComments(true)">重试</button></p>
       <div v-if="hasMoreComments || commentsLoading" class="comments-pagination">
         <p class="text-muted" role="status">已显示 {{ comments.length }} / {{ commentsTotal }} 条评论</p>
-        <button class="btn btn-secondary" :disabled="commentsLoading" @click="loadComments()">{{ commentsLoading ? '正在加载…' : '加载更多评论' }}</button>
+        <button class="btn btn-secondary" :disabled="commentsLoading" @click="loadComments()"><LoadingIndicator v-if="commentsLoading" :size="18" decorative />{{ commentsLoading ? '正在加载…' : '加载更多评论' }}</button>
       </div>
     </section>
 

@@ -1,20 +1,26 @@
 <script setup>
+import LoadingState from '../components/LoadingState.vue'
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, watch, onMounted, onBeforeUnmount, computed, nextTick, defineAsyncComponent } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import { useWallStore } from '../stores/wall'
 import api, { getApiErrorMessage } from '../api'
 import { useToast } from '../composables/useToast'
 import Icon from '../components/Icon.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
+import WallSelect from '../components/WallSelect.vue'
 import { useMarkdown } from '../composables/useMarkdown'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { focusIfActive } from '../utils/focus.js'
 
+const props = defineProps({ wallMode: { type: Boolean, default: false } })
 const AdminOverview = defineAsyncComponent(() => import('../components/admin/AdminOverview.vue'))
+const WallSettings = defineAsyncComponent(() => import('../components/wall/WallSettings.vue'))
 const userStore = useUserStore()
 const wallStore = useWallStore()
 const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 const { renderMarkdown, renderPlainText, truncateText } = useMarkdown()
 const errorMsg = ref('')
@@ -32,25 +38,27 @@ const canHere = (perm) => wallStore.canHere(perm)
 
 const currentWall = computed(() => wallStore.currentWall)
 // 社区管理区：持有任一全局管理能力即可进入
-const hasGlobalPanel = computed(() =>
+const hasGlobalPanel = computed(() => !props.wallMode && (
   can('global.moderate') || can('global.dashboard') || can('global.user.manage') || can('global.report.handle') ||
   can('global.wall.approve') || can('global.wall.manage') || can('global.bug.handle') ||
-  can('global.permission.manage') || can('global.db.manage'))
+  can('global.permission.manage') || can('global.db.manage') || can('global.announcement')))
 // 本墙管理区：在当前墙持有任一管理能力即可
 const hasWallContext = computed(() => !!wallStore.currentWallId && (
-  canHere('wall.stats.view') || canHere('wall.member.view') || canHere('wall.announcement') ||
+  (props.wallMode && !!currentWall.value) || canHere('wall.stats.view') || canHere('wall.member.view') || canHere('wall.announcement') ||
   canHere('wall.category') || canHere('wall.post.report') || canHere('wall.safety.report') ||
-  canHere('wall.edit')))
+  canHere('wall.ban_log.view') || canHere('wall.edit')))
 
-const hasGlobalOverview = computed(() => can('global.moderate') || can('global.dashboard'))
-const hasOverview = computed(() => hasGlobalOverview.value || (!!wallStore.currentWallId && canHere('wall.stats.view')))
+const hasGlobalOverview = computed(() => !props.wallMode && (can('global.moderate') || can('global.dashboard')))
+const hasOverview = computed(() => props.wallMode
+  ? !!wallStore.currentWallId && canHere('wall.stats.view')
+  : hasGlobalOverview.value)
 // 会话、权限或墙上下文变化时重建概览，取消旧请求并清除旧范围的数据。
 const overviewContextKey = computed(() => JSON.stringify([
-  userStore.sessionRevision, userStore.token, userStore.user?.id, userStore.perms, wallStore.currentWallId,
+  props.wallMode, userStore.sessionRevision, userStore.token, userStore.user?.id, userStore.perms, wallStore.currentWallId,
 ]))
 
 // 优先概览；没有统计权限时仍进入原有业务面板。
-const activePanel = ref('wallStats')
+const activePanel = ref('')
 
 // ===== 墙后台数据 =====
 const wallStats = ref(null)
@@ -401,14 +409,20 @@ async function doUnbanMember() {
 // ===== 封禁日志 =====
 const banLogs = ref([])
 const banLogsLoading = ref(false)
+let banLogsVersion = 0
 async function loadBanLogs() {
+  const version = ++banLogsVersion
+  const context = overviewContextKey.value
+  const wallId = wallStore.currentWallId
   banLogsLoading.value = true
   try {
-    banLogs.value = (await api.get('/admin/ban-logs')).data
+    const path = props.wallMode ? `/walls/${wallId}/ban-logs` : '/admin/ban-logs'
+    const { data } = await api.get(path)
+    if (!disposed && version === banLogsVersion && context === overviewContextKey.value) banLogs.value = data
   } catch (e) {
-    errorMsg.value = '加载封禁日志失败: ' + (e.response?.data?.error || e.message)
+    if (!disposed && version === banLogsVersion && context === overviewContextKey.value) errorMsg.value = getApiErrorMessage(e, '加载封禁日志失败')
   } finally {
-    banLogsLoading.value = false
+    if (!disposed && version === banLogsVersion) banLogsLoading.value = false
   }
 }
 async function transferOwner(uid) {
@@ -427,18 +441,24 @@ async function doTransferOwner() {
 
 async function loadAnnouncements() {
   const wallId = wallStore.currentWallId
+  const context = overviewContextKey.value
+  if (!props.wallMode && (!wallId || !canHere('wall.announcement'))) { announcements.value = []; return }
   try {
-    const res = await api.get('/admin/wall/announcements')
-    if (!disposed && wallId === wallStore.currentWallId) announcements.value = res.data
+    const res = await api.get('/admin/wall/announcements', { headers: { 'X-Wall-Id': String(wallId) } })
+    if (!disposed && context === overviewContextKey.value) {
+      announcements.value = res.data.filter(announcement => props.wallMode ? announcement.scope !== 'global' : announcement.scope === 'global')
+    }
   }
-  catch (e) { errorMsg.value = '加载公告失败' }
+  catch (e) { if (!disposed && context === overviewContextKey.value) errorMsg.value = '加载公告失败' }
 }
 async function publishAnnouncement() {
   if (annLoading.value) return
   if (!annForm.value.title.trim() || !annForm.value.content.trim()) { toast.error('请填写标题和内容'); return }
   annLoading.value = true
   try {
-    const res = await api.post('/admin/wall/announcements', annForm.value)
+    const scope = props.wallMode ? 'wall' : 'global'
+    const path = props.wallMode ? '/admin/wall/announcements' : '/admin/announcements'
+    const res = await api.post(path, { ...annForm.value, scope }, props.wallMode ? { headers: { 'X-Wall-Id': String(wallStore.currentWallId) } } : undefined)
     toast.success(res.data?.message || '公告已发布')
     // 保留作用域选择，连发多条时不用每次重选
     annForm.value = { title: '', content: '', is_pinned: false, delete_at: '', is_markdown: true, scope: annForm.value.scope }
@@ -452,7 +472,11 @@ async function deleteAnnouncement(id) {
 }
 
 async function doDeleteAnnouncement() {
-  try { await api.delete(`/admin/wall/announcements/${confirmTarget.value}`); loadAnnouncements() }
+  try {
+    const base = props.wallMode ? '/admin/wall/announcements' : '/admin/announcements'
+    await api.delete(`${base}/${confirmTarget.value}`)
+    loadAnnouncements()
+  }
   catch { toast.error('删除失败') }
   confirmTarget.value = null
 }
@@ -931,9 +955,11 @@ const PANEL_LOADERS = {
   wallStats: () => { if (canHere('wall.stats.view')) loadWallStats(); resetWallForm() },
   members: loadMembers,
   announcements: loadAnnouncements,
+  globalAnnouncements: loadAnnouncements,
   categories: loadCategories,
   postReports: loadPostReports,
   safetyReports: loadSafetyReports,
+  wallSettings: () => {},
   gStats: loadGlobalStats,
   users: loadUsers,
   wallApps: loadWallApps,
@@ -946,19 +972,35 @@ const PANEL_LOADERS = {
 
 const PANEL_PERMISSIONS = {
   overview: [],
-  wallStats: ['wall', 'wall.stats.view'], members: ['wall', 'wall.member.view'],
+  wallStats: ['wall', 'wall.stats.view'], wallSettings: ['wall', 'wall.edit'], members: ['wall', 'wall.member.view'],
   announcements: ['wall', 'wall.announcement'], categories: ['wall', 'wall.category'],
   postReports: ['wall', 'wall.post.report'], safetyReports: ['wall', 'wall.safety.report'],
   gStats: ['global', 'global.moderate'], users: ['global', 'global.user.manage'],
   wallApps: ['global', 'global.wall.approve'], allWalls: ['global', 'global.wall.manage'],
   userReports: ['global', 'global.report.handle'], banLogs: ['global', 'global.moderate'],
+  globalAnnouncements: ['global', 'global.announcement'],
   bugReports: ['global', 'global.bug.handle'], dbops: ['global', 'global.db.manage'],
+}
+const WALL_PANEL_KEYS = new Set(['wallStats', 'wallSettings', 'members', 'announcements', 'categories', 'postReports', 'safetyReports', 'banLogs'])
+function canOpenWallPanel(panel, id = wallStore.currentWallId) {
+  if (!id || !WALL_PANEL_KEYS.has(panel)) return false
+  const permitted = permission => id === wallStore.currentWallId ? canHere(permission) : userStore.canInWall(permission, id)
+  if (panel === 'wallSettings') return id === wallStore.currentWallId && !!currentWall.value
+  if (panel === 'wallStats') return permitted('wall.stats.view') || permitted('wall.edit')
+  if (panel === 'banLogs') return permitted('wall.ban_log.view')
+  if (panel === 'safetyReports') return permitted('wall.safety.report') || can('global.safety.handle')
+  return permitted(PANEL_PERMISSIONS[panel][1])
 }
 function canOpenPanel(panel) {
   if (panel === 'overview') return hasOverview.value
-  if (panel === 'wallStats') return !!wallStore.currentWallId && (canHere('wall.stats.view') || canHere('wall.edit'))
+  if (props.wallMode) return canOpenWallPanel(panel)
   const rule = Object.prototype.hasOwnProperty.call(PANEL_PERMISSIONS, panel) ? PANEL_PERMISSIONS[panel] : null
-  return !!rule && (rule[0] === 'wall' ? !!wallStore.currentWallId && canHere(rule[1]) : can(rule[1]))
+  return !!rule && rule[0] === 'global' && can(rule[1])
+}
+function navigateToWallPanel(panel, replace = false) {
+  const target = { path: '/wall/manage', query: { ...route.query, panel } }
+  const navigation = replace ? router.replace(target) : router.push(target)
+  Promise.resolve(navigation).catch(() => { if (!disposed) errorMsg.value = '无法打开校园墙管理，请重试' })
 }
 function overviewTodoPanel(todo) {
   const panels = { members: 'members', wall_applications: 'wallApps', post_reports: 'postReports', safety_reports: 'safetyReports', user_reports: 'userReports', bug_reports: 'bugReports' }
@@ -969,31 +1011,47 @@ function overviewTodoPanel(todo) {
   const wallId = Number(todo.wall_id)
   if (!Number.isSafeInteger(wallId) || wallId <= 0) return ''
   const available = wallId === wallStore.currentWallId || wallStore.myWalls.some(wall => wall.id === wallId && (!wall.member_status || wall.member_status === 'active'))
-  return available && userStore.canInWall(rule[1], wallId) ? panel : ''
+  return available && canOpenWallPanel(panel, wallId) ? panel : ''
 }
 function openOverviewTodo(todo) {
   const panel = overviewTodoPanel(todo)
   if (!panel) return
-  if (PANEL_PERMISSIONS[panel][0] === 'wall' && Number(todo.wall_id) !== wallStore.currentWallId) {
-    if (!wallStore.setCurrentWall(Number(todo.wall_id))) return
+  if (PANEL_PERMISSIONS[panel][0] === 'wall') {
+    if (Number(todo.wall_id) !== wallStore.currentWallId && !wallStore.setCurrentWall(Number(todo.wall_id))) return
+    if (!props.wallMode) { navigateToWallPanel(panel); return }
   }
   switchPanel(panel)
 }
-function switchPanel(panel) {
+function switchPanel(panel, syncRoute = true) {
   if (!canOpenPanel(panel)) return
   activePanel.value = panel
   errorMsg.value = ''
   PANEL_LOADERS[panel]?.()
+  if (syncRoute && route.query.panel !== panel) {
+    Promise.resolve(router.replace({ query: { ...route.query, panel } })).catch(() => {})
+  }
 }
 function openDefaultPanel() {
   const wanted = typeof route.query.panel === 'string' ? route.query.panel : ''
+  // 保留全局日志链接；其余旧的本墙面板链接进入独立的校园墙管理页。
+  if (!props.wallMode && ((WALL_PANEL_KEYS.has(wanted) && wanted !== 'banLogs') || wanted === 'wallBanLogs')) {
+    activePanel.value = ''
+    navigateToWallPanel(wanted === 'wallBanLogs' ? 'banLogs' : wanted, true)
+    return
+  }
   const panel = canOpenPanel(wanted) ? wanted : Object.keys(PANEL_PERMISSIONS).find(canOpenPanel)
-  if (panel) switchPanel(panel)
-  else activePanel.value = ''
+  if (panel && activePanel.value !== panel) switchPanel(panel, false)
+  else if (!panel) activePanel.value = ''
 }
 watch(() => route.query.panel, openDefaultPanel)
+async function refreshWallSettings() {
+  const id = wallStore.currentWallId
+  const revision = userStore.sessionRevision
+  await Promise.all([wallStore.fetchMyWalls(), userStore.fetchPermissions()])
+  if (!disposed && revision === userStore.sessionRevision && id === wallStore.currentWallId) resetWallForm()
+}
 function restoreWallDeletionResult() {
-  const deletion = wallStore.consumeLastWallDeletion?.()
+  const deletion = props.wallMode ? null : wallStore.consumeLastWallDeletion?.()
   if (!deletion) { openDefaultPanel(); return }
   wallDeletionResultWarnings.value = deletion.warnings
   if (!deletion.focusAllWalls || !canOpenPanel('allWalls')) { openDefaultPanel(); return }
@@ -1006,18 +1064,22 @@ function restoreWallDeletionResult() {
   })
 }
 watch(overviewContextKey, () => {
-  if (activePanel.value === 'overview' && !hasOverview.value) openDefaultPanel()
+  if (activePanel.value && !canOpenPanel(activePanel.value)) openDefaultPanel()
 }, { flush: 'sync' })
 watch(() => wallStore.currentWallId, () => {
   wallStats.value = null
   wallMembers.value = []; pendingMembers.value = []; announcements.value = []
-  categories.value = []; postReports.value = []; safetyReports.value = []
+  categories.value = []; postReports.value = []; safetyReports.value = []; banLogs.value = []
+  banLogsVersion++
+  banLogsLoading.value = false
+  annForm.value.scope = props.wallMode ? 'wall' : 'global'
   confirmTarget.value = null
   showRemoveConfirm.value = false; showTransferConfirm.value = false
   showBanWallConfirm.value = false; showUnbanConfirm.value = false
   showDeleteAnnConfirm.value = false; showDeleteCategoryConfirm.value = false
   showSafetyNote.value = false; showPerms.value = false
-  if (canOpenPanel(activePanel.value)) switchPanel(activePanel.value)
+  // 切墙只重载当前面板；路由由用户操作决定，避免覆盖概览待办正在发起的跳转。
+  if (canOpenPanel(activePanel.value)) switchPanel(activePanel.value, false)
   else openDefaultPanel()
 })
 onMounted(restoreWallDeletionResult)
@@ -1025,6 +1087,7 @@ onBeforeUnmount(() => {
   disposed = true
   resetWallDeletion()
   allWallsLoadVersion++
+  banLogsVersion++
   permLoadVersion++
   clearInterval(wipeTimer)
   clearTimeout(redirectTimer)
@@ -1032,8 +1095,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="admin-page">
-    <h2>管理后台</h2>
+  <div class="admin-page" :class="{ 'wall-admin-page': props.wallMode }">
+    <h2>{{ props.wallMode ? '校园墙管理' : '管理后台' }}</h2>
+    <p v-if="props.wallMode && currentWall" class="wall-admin-context text-muted">{{ currentWall.name }} · 仅管理当前校园墙</p>
+    <p v-if="!props.wallMode && !hasGlobalPanel && currentWall" class="wall-admin-migration glass">本墙管理已迁移至独立面板。<router-link to="/wall/manage">前往校园墙管理</router-link></p>
     <div v-if="errorMsg" class="error-banner" role="alert"><Icon name="alert" :size="16" />{{ errorMsg }}</div>
 
     <div v-if="hasWallContext || hasGlobalPanel" class="admin-layout">
@@ -1043,9 +1108,10 @@ onBeforeUnmount(() => {
           <div class="side-group-title">数据总览</div>
           <button class="side-item" :class="{ active: activePanel === 'overview' }" :aria-current="activePanel === 'overview' ? 'page' : undefined" @click="switchPanel('overview')"><Icon name="chart" :size="16" />管理概览</button>
         </div>
-        <template v-if="hasWallContext">
+        <template v-if="props.wallMode && hasWallContext">
           <div class="side-group">
             <div class="side-group-title">本墙管理</div>
+            <button class="side-item" :class="{ active: activePanel === 'wallSettings' }" :aria-current="activePanel === 'wallSettings' ? 'page' : undefined" @click="switchPanel('wallSettings')">可视性与邀请</button>
             <button v-if="canHere('wall.stats.view') || canHere('wall.edit')" class="side-item" :class="{ active: activePanel === 'wallStats' }" @click="switchPanel('wallStats')">本墙概况</button>
             <button v-if="canHere('wall.member.view')" class="side-item" :class="{ active: activePanel === 'members' }" @click="switchPanel('members')">
               成员管理 <span v-if="pendingMembers.length" class="badge">{{ pendingMembers.length }}</span>
@@ -1054,11 +1120,17 @@ onBeforeUnmount(() => {
             <button v-if="canHere('wall.category')" class="side-item" :class="{ active: activePanel === 'categories' }" @click="switchPanel('categories')">分类管理</button>
             <button v-if="canHere('wall.post.report')" class="side-item" :class="{ active: activePanel === 'postReports' }" @click="switchPanel('postReports')">帖子举报</button>
             <button v-if="canHere('wall.safety.report') || can('global.safety.handle')" class="side-item" :class="{ active: activePanel === 'safetyReports' }" @click="switchPanel('safetyReports')">安全举报</button>
+            <button v-if="canHere('wall.ban_log.view')" class="side-item" :class="{ active: activePanel === 'banLogs' }" @click="switchPanel('banLogs')">本墙封禁日志</button>
           </div>
         </template>
+        <div v-if="!props.wallMode && currentWall" class="side-group">
+          <div class="side-group-title">校园墙</div>
+          <router-link class="side-item" to="/wall/manage"><Icon name="school" :size="16" />校园墙管理</router-link>
+        </div>
         <template v-if="hasGlobalPanel">
           <div class="side-group">
             <div class="side-group-title">社区管理</div>
+            <button v-if="can('global.announcement')" class="side-item" :class="{ active: activePanel === 'globalAnnouncements' }" @click="switchPanel('globalAnnouncements')">全站公告</button>
             <button v-if="can('global.moderate')" class="side-item" :class="{ active: activePanel === 'gStats' }" @click="switchPanel('gStats')">全局统计</button>
             <button v-if="can('global.user.manage')" class="side-item" :class="{ active: activePanel === 'users' }" @click="switchPanel('users')">全局用户</button>
             <button v-if="can('global.report.handle')" class="side-item" :class="{ active: activePanel === 'userReports' }" @click="switchPanel('userReports')">用户举报</button>
@@ -1076,8 +1148,9 @@ onBeforeUnmount(() => {
     <AdminOverview v-if="activePanel === 'overview' && hasOverview" :key="overviewContextKey"
       :wall-id="hasGlobalOverview ? null : wallStore.currentWallId" :wall-name="currentWall?.name || ''"
       :global-scope="hasGlobalOverview" :can-navigate="todo => !!overviewTodoPanel(todo)" @navigate="openOverviewTodo" />
+    <WallSettings v-if="props.wallMode && activePanel === 'wallSettings' && currentWall" :key="overviewContextKey" :wall-id="wallStore.currentWallId" :wall="currentWall" @updated="refreshWallSettings" />
     <!-- ============ 墙概况 ============ -->
-    <div v-if="activePanel === 'wallStats'">
+    <div v-if="props.wallMode && activePanel === 'wallStats'">
       <div v-if="wallStats && canHere('wall.stats.view')" class="stats-grid">
         <div class="stat-card glass stat-blue">
           <div class="stat-head"><span class="stat-icon"><Icon name="users" :size="20" /></span></div>
@@ -1120,7 +1193,7 @@ onBeforeUnmount(() => {
           <div class="wall-edit-actions">
             <button class="btn btn-sm btn-secondary" :disabled="!wallFormDirty || wallFormSaving" @click="resetWallForm">重置</button>
             <button class="btn btn-sm btn-primary" :disabled="!wallFormDirty || wallFormSaving" @click="saveWallInfo">
-              {{ wallFormSaving ? '保存中…' : '保存' }}
+              <LoadingIndicator v-if="wallFormSaving" :size="18" decorative />{{ wallFormSaving ? '保存中…' : '保存' }}
             </button>
           </div>
         </div>
@@ -1148,7 +1221,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 成员管理 ============ -->
-    <div v-if="activePanel === 'members'">
+    <div v-if="props.wallMode && activePanel === 'members'">
       <div v-if="pendingMembers.length" class="section">
         <h2>待审批进墙 ({{ pendingMembers.length }})</h2>
         <div v-for="m in pendingMembers" :key="m.id" class="pending-card">
@@ -1172,12 +1245,9 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div class="actions" v-if="m.wall_role !== 'owner' && canHere('wall.member.role')">
-              <select :value="m.wall_role" :aria-label="`设置 ${m.nickname || m.username} 的墙内角色`"
-                      @change="setMemberRole(m.user_id, $event.target.value)">
-                <option value="member">成员</option>
-                <option value="tree_hole">树洞志愿者</option>
-                <option value="admin">校园墙管理员</option>
-              </select>
+              <WallSelect :model-value="m.wall_role" :aria-label="`设置 ${m.nickname || m.username} 的墙内角色`"
+                          :options="[{ value: 'member', label: '成员' }, { value: 'tree_hole', label: '树洞志愿者' }, { value: 'admin', label: '校园墙管理员' }]"
+                          @change="setMemberRole(m.user_id, $event)" />
               <button class="btn btn-sm btn-primary" @click="transferOwner(m.user_id)">设为墙主</button>
               <button v-if="m.status !== 'banned'" class="btn btn-sm btn-danger" @click="banMember(m)">禁入本墙</button>
               <button v-else class="btn btn-sm btn-success" @click="unbanMember(m)">解除封禁</button>
@@ -1190,9 +1260,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 公告 ============ -->
-    <div v-if="activePanel === 'announcements'">
+    <div v-if="(props.wallMode && activePanel === 'announcements') || (!props.wallMode && activePanel === 'globalAnnouncements')">
       <div class="ann-form glass">
-        <h3>发布公告（{{ currentWall?.name }}）</h3>
+        <h3>{{ props.wallMode ? '发布公告（' + (currentWall?.name || '') + '）' : '发布全站公告' }}</h3>
         <input v-model="annForm.title" placeholder="公告标题" />
         <div class="md-editor">
           <div class="md-toolbar">
@@ -1209,15 +1279,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="ann-options">
-          <!-- 作用域。只有持有 global.announcement 的人能选「全站」；
-               其余人这里根本不出现，发出去的一律是本墙公告。 -->
-          <label v-if="can('global.announcement')" class="ann-scope">
-            范围：
-            <select v-model="annForm.scope">
-              <option value="wall">本墙</option>
-              <option value="global">全站（所有校园墙）</option>
-            </select>
-          </label>
+          <span class="text-muted">{{ props.wallMode ? "仅发送到当前校园墙" : "发送到所有校园墙" }}</span>
           <label><input type="checkbox" v-model="annForm.is_pinned" /> 置顶</label>
           <label><input type="checkbox" v-model="annForm.is_markdown" /> Markdown</label>
           <div class="ann-delete-at">定时删除: <input type="datetime-local" v-model="annForm.delete_at" /></div>
@@ -1234,7 +1296,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 分类 ============ -->
-    <div v-if="activePanel === 'categories'">
+    <div v-if="props.wallMode && activePanel === 'categories'">
       <div v-if="categories.length === 0" class="empty-state"><div class="icon"><Icon name="tag" :size="34" /></div><p>还没有自定义分类</p><p class="text-muted" style="font-size:13px">用户发帖时会自动沿用默认分类</p></div>
       <div class="user-list">
         <div v-for="c in categories" :key="c.category" class="user-card glass">
@@ -1248,11 +1310,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 帖子举报 ============ -->
-    <div v-if="activePanel === 'postReports'">
+    <div v-if="props.wallMode && activePanel === 'postReports'">
       <div class="filter-row">
-        <select v-model="postReportStatusFilter" @change="loadPostReports">
-          <option value="">全部</option><option value="pending">待处理</option><option value="resolved">已处理</option><option value="rejected">已驳回</option>
-        </select>
+        <WallSelect v-model="postReportStatusFilter" aria-label="帖子举报状态" :options="[{ value: '', label: '全部' }, { value: 'pending', label: '待处理' }, { value: 'resolved', label: '已处理' }, { value: 'rejected', label: '已驳回' }]" @change="loadPostReports" />
       </div>
       <div v-if="postReports.length === 0" class="empty-state"><div class="icon"><Icon name="flag" :size="34" /></div><p>没有待处理的帖子举报</p><p class="text-muted" style="font-size:13px">本墙内容目前没有被举报的记录</p></div>
       <div class="report-list">
@@ -1284,11 +1344,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 安全举报 ============ -->
-    <div v-if="activePanel === 'safetyReports'">
+    <div v-if="props.wallMode && activePanel === 'safetyReports'">
       <div class="filter-row">
-        <select v-model="safetyStatusFilter" @change="loadSafetyReports">
-          <option value="">全部</option><option value="pending">待处理</option><option value="processing">处理中</option><option value="resolved">已处理</option><option value="rejected">已驳回</option>
-        </select>
+        <WallSelect v-model="safetyStatusFilter" aria-label="安全举报状态" :options="[{ value: '', label: '全部' }, { value: 'pending', label: '待处理' }, { value: 'processing', label: '处理中' }, { value: 'resolved', label: '已处理' }, { value: 'rejected', label: '已驳回' }]" @change="loadSafetyReports" />
       </div>
       <div v-if="safetyReports.length === 0" class="empty-state"><div class="icon"><Icon name="alert" :size="34" /></div><p>没有安全举报</p><p class="text-muted" style="font-size:13px">校园霸凌等安全举报会优先出现在这里</p></div>
       <div class="report-list">
@@ -1326,7 +1384,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 全局统计 ============ -->
-    <div v-if="activePanel === 'gStats' && gStats">
+    <div v-if="!props.wallMode && activePanel === 'gStats' && gStats">
       <div class="stats-grid">
         <div class="stat-card glass stat-blue">
           <div class="stat-head"><span class="stat-icon"><Icon name="users" :size="20" /></span></div>
@@ -1367,11 +1425,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 全局用户 ============ -->
-    <div v-if="activePanel === 'users'">
+    <div v-if="!props.wallMode && activePanel === 'users'">
       <div class="filter-row">
         <input v-model="userFilter.q" placeholder="搜索用户名/昵称/真名" @keyup.enter="loadUsers" />
-        <select v-model="userFilter.role"><option value="">全部角色</option><option value="user">普通用户</option><option value="admin">全局管理员</option><option value="super_admin">超级管理员</option></select>
-        <select v-model="userFilter.status"><option value="">全部状态</option><option value="active">正常</option><option value="banned">封禁</option></select>
+        <WallSelect v-model="userFilter.role" aria-label="筛选用户角色" :options="[{ value: '', label: '全部角色' }, { value: 'user', label: '普通用户' }, { value: 'admin', label: '全局管理员' }, { value: 'super_admin', label: '超级管理员' }]" />
+        <WallSelect v-model="userFilter.status" aria-label="筛选用户状态" :options="[{ value: '', label: '全部状态' }, { value: 'active', label: '正常' }, { value: 'banned', label: '封禁' }]" />
         <button class="btn btn-sm btn-primary" @click="loadUsers">搜索</button>
       </div>
       <div class="user-list">
@@ -1393,7 +1451,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 建墙申请 ============ -->
-    <div v-if="activePanel === 'wallApps'">
+    <div v-if="!props.wallMode && activePanel === 'wallApps'">
       <div v-if="wallApps.length === 0" class="empty-state"><div class="icon"><Icon name="school" :size="34" /></div><p>没有待审批的建墙申请</p><p class="text-muted" style="font-size:13px">用户提交申请后会显示在这里</p></div>
       <div class="report-list">
         <div v-for="a in wallApps" :key="a.id" class="report-card glass">
@@ -1414,7 +1472,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 所有校园墙 ============ -->
-    <div v-if="activePanel === 'allWalls' && can('global.wall.manage')" ref="allWallsPanel" tabindex="-1" aria-label="全部校园墙管理">
+    <div v-if="!props.wallMode && activePanel === 'allWalls' && can('global.wall.manage')" ref="allWallsPanel" tabindex="-1" aria-label="全部校园墙管理">
       <p v-if="!wallStore.currentWallId" class="text-muted">当前没有可用校园墙，仍可在此管理全部墙。</p>
       <div v-if="wallDeletionResultWarnings.length" class="wall-delete-warning" role="status">
         <strong>墙数据已永久删除，附件处理有以下提示：</strong>
@@ -1439,11 +1497,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 用户举报（全局） ============ -->
-    <div v-if="activePanel === 'userReports'">
+    <div v-if="!props.wallMode && activePanel === 'userReports'">
       <div class="filter-row">
-        <select v-model="userReportStatusFilter" @change="loadUserReports">
-          <option value="">全部</option><option value="pending">待处理</option><option value="resolved">已处理</option>
-        </select>
+        <WallSelect v-model="userReportStatusFilter" aria-label="用户举报状态" :options="[{ value: '', label: '全部' }, { value: 'pending', label: '待处理' }, { value: 'resolved', label: '已处理' }]" @change="loadUserReports" />
       </div>
       <div v-if="userReports.length === 0" class="empty-state"><div class="icon"><Icon name="flag" :size="34" /></div><p>没有用户举报</p><p class="text-muted" style="font-size:13px">被举报的用户会连同累计次数显示在这里</p></div>
       <div class="report-list">
@@ -1468,14 +1524,14 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- ============ 封禁日志 ============ -->
-    <div v-if="activePanel === 'banLogs'">
+    <div v-if="activePanel === 'banLogs' && canOpenPanel('banLogs')">
       <div class="section">
         <h2>封禁日志</h2>
         <p class="text-muted" style="font-size:13px;margin-bottom:12px">
-          全局与墙内的每一次封禁 / 解封都会记录在此，最多显示最近 200 条。
+          {{ props.wallMode ? '仅显示当前校园墙的封禁与解封记录，最多显示最近 200 条。' : '全局与墙内的每一次封禁 / 解封都会记录在此，最多显示最近 200 条。' }}
         </p>
 
-        <div v-if="banLogsLoading" class="loading">加载中</div>
+        <LoadingState v-if="banLogsLoading" label="正在加载封禁日志…" />
 
         <div v-else-if="banLogs.length === 0" class="empty-state">
           <div class="icon"><Icon name="file" :size="34" /></div>
@@ -1490,7 +1546,7 @@ onBeforeUnmount(() => {
                 {{ log.action === 'ban' ? '封禁' : '解封' }}
               </span>
               <span class="ban-log-scope">
-                {{ log.scope === 'wall' ? `墙内 · ${log.wall_name || '已删除的墙'}` : '全站' }}
+                {{ log.scope === 'wall' ? `墙内 · ${log.wall_name || (props.wallMode ? currentWall?.name : '') || '已删除的墙'}` : '全站' }}
               </span>
               <span class="text-muted ban-log-time">{{ new Date(log.created_at).toLocaleString('zh-CN') }}</span>
             </div>
@@ -1508,11 +1564,11 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Bug 反馈面板 -->
-    <div v-if="activePanel === 'bugReports'" class="section">
+    <div v-if="!props.wallMode && activePanel === 'bugReports'" class="section">
       <h2>Bug 反馈</h2>
       <p class="text-muted" style="font-size:13px;margin-bottom:12px">用户提交的 Bug 反馈，可查看并回复。</p>
 
-      <div v-if="bugReportsLoading" class="loading">加载中</div>
+      <LoadingState v-if="bugReportsLoading" label="正在加载反馈…" />
       <div v-else-if="bugReports.length === 0" class="empty-state">
         <div class="icon"><Icon name="check-circle" :size="34" /></div>
         <p>暂无 Bug 反馈</p>
@@ -1535,12 +1591,7 @@ onBeforeUnmount(() => {
             <span class="text-muted">管理员回复：</span>{{ r.reply }}
           </div>
           <div class="bug-report-actions">
-            <select class="pref-select" aria-label="反馈处理状态" :disabled="bugBusy.has(r.id)" v-model="r._status" @change="updateBugReportStatus(r.id, r._status)">
-              <option value="pending">待处理</option>
-              <option value="processing">处理中</option>
-              <option value="resolved">已处理</option>
-              <option value="rejected">已驳回</option>
-            </select>
+            <WallSelect class="pref-select" aria-label="反馈处理状态" :disabled="bugBusy.has(r.id)" v-model="r._status" :options="[{ value: 'pending', label: '待处理' }, { value: 'processing', label: '处理中' }, { value: 'resolved', label: '已处理' }, { value: 'rejected', label: '已驳回' }]" @change="updateBugReportStatus(r.id, r._status)" />
             <input v-model="r._reply" aria-label="回复反馈" type="text" placeholder="回复内容（可选）" class="reply-input" />
             <button class="btn btn-primary btn-sm" :disabled="bugBusy.has(r.id)" @click="updateBugReportStatus(r.id, r._status || r.status, r._reply)">回复</button>
           </div>
@@ -1549,7 +1600,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 数据库管理面板（仅 global.db.manage） -->
-    <div v-if="activePanel === 'dbops'" class="section">
+    <div v-if="!props.wallMode && activePanel === 'dbops'" class="section">
       <h2>数据库管理</h2>
       <p class="text-muted" style="font-size:13px;margin-bottom:14px">备份 / 访问白名单 / 一键删库。仅超级管理员可操作。</p>
 
@@ -1579,7 +1630,7 @@ onBeforeUnmount(() => {
         <button class="btn btn-primary btn-sm" @click="makeBackup">立即备份</button>
         <button class="btn btn-secondary btn-sm" @click="loadBackups">刷新列表</button>
       </div>
-      <div v-if="dbBackupsLoading" class="loading">加载中</div>
+      <LoadingState v-if="dbBackupsLoading" label="正在加载备份列表…" />
       <div v-else-if="dbBackups.length === 0" class="empty-state" style="padding:20px">
         <p>还没有备份，点击「立即备份」创建第一份</p>
       </div>
@@ -1609,11 +1660,7 @@ onBeforeUnmount(() => {
       </p>
       <div class="wl-mode-row">
         <label class="text-muted" style="font-size:13px">保护范围</label>
-        <select v-model="wlMode" class="pref-select">
-          <option value="off">关闭（不限制）</option>
-          <option value="admin">仅管理后台 / Dashboard</option>
-          <option value="all">整个 API（内网部署模式）</option>
-        </select>
+        <WallSelect v-model="wlMode" class="pref-select" aria-label="IP 白名单保护范围" :options="[{ value: 'off', label: '关闭（不限制）' }, { value: 'admin', label: '仅管理后台 / Dashboard' }, { value: 'all', label: '整个 API（内网部署模式）' }]" />
       </div>
       <div class="wl-tags">
         <span v-for="(e, i) in wlEntries" :key="e" class="wl-tag mono">
@@ -1660,7 +1707,7 @@ onBeforeUnmount(() => {
     </div>
     <!-- /admin-layout -->
     <!-- 永久删除校园墙：先读取影响预览，再收集精确确认与当前密码。 -->
-    <div v-if="showWallDeletion" class="modal-overlay wall-delete-overlay" @click.self="closeWallDeletion">
+    <div v-if="!props.wallMode && showWallDeletion" class="modal-overlay wall-delete-overlay" @click.self="closeWallDeletion">
       <form ref="wallDeletionModal" tabindex="-1" class="modal glass-strong wall-delete-modal" role="dialog" aria-modal="true" aria-labelledby="wall-delete-title" aria-describedby="wall-delete-warning" :aria-busy="wallDeletionLoading || wallDeletionBusy" @submit.prevent="doDeleteWall">
         <div class="modal-header">
           <h3 id="wall-delete-title">永久删除校园墙</h3>
@@ -1671,7 +1718,7 @@ onBeforeUnmount(() => {
             <strong>危险操作：永久删除，无法撤销或恢复。</strong>
             <p>将删除「{{ wallDeletionPreview?.wall.name || wallDeletionTarget?.name }}」及其关联内容。成员账号会保留，删墙不等于删除用户；其他墙及全局数据不受影响。</p>
           </div>
-          <p v-if="wallDeletionLoading" role="status">正在计算删除影响…</p>
+          <LoadingState v-if="wallDeletionLoading" label="正在计算删除影响…" :size="28" />
           <div v-if="wallDeletionError" class="wall-delete-error" role="alert">{{ wallDeletionError }}</div>
           <template v-if="wallDeletionPreview">
             <h4>删除影响预览</h4>
@@ -1700,13 +1747,13 @@ onBeforeUnmount(() => {
         </div>
         <div class="modal-actions wall-delete-actions">
           <button type="button" class="btn btn-secondary" :disabled="wallDeletionBusy" @click="closeWallDeletion">取消</button>
-          <button type="submit" class="btn btn-danger" :disabled="!canDeleteWall">{{ wallDeletionBusy ? '正在永久删除…' : '永久删除此墙' }}</button>
+          <button type="submit" class="btn btn-danger" :disabled="!canDeleteWall"><LoadingIndicator v-if="wallDeletionBusy" :size="18" decorative />{{ wallDeletionBusy ? '正在永久删除…' : '永久删除此墙' }}</button>
         </div>
       </form>
     </div>
     <!-- 用户设置弹窗 -->
     <!-- 权限编辑：名号带出默认权限，在其上逐条加减 -->
-    <div v-if="showPerms" class="modal-overlay" @click.self="showPerms = false">
+    <div v-if="!props.wallMode && showPerms" class="modal-overlay" @click.self="showPerms = false">
       <div ref="permissionsModal" tabindex="-1" class="modal glass-strong perm-modal" role="dialog" aria-modal="true" aria-label="编辑用户权限">
         <div class="modal-header">
           <h3>权限 · {{ permUser?.nickname || permUser?.username }}</h3>
@@ -1716,10 +1763,7 @@ onBeforeUnmount(() => {
           <div class="perm-scope-row">
             <label>
               作用域：
-              <select v-model.number="permScope" @change="loadPermData">
-                <option :value="0">全局（墙级权限在此授予时对所有墙生效）</option>
-                <option v-for="w in wallStore.myWalls" :key="w.id" :value="w.id">仅「{{ w.name }}」</option>
-              </select>
+              <WallSelect v-model="permScope" :options="[{ value: 0, label: '全局（墙级权限在此授予时对所有墙生效）' }, ...wallStore.myWalls.map(wall => ({ value: Number(wall.id), label: '仅「' + wall.name + '」' }))]" @change="loadPermData" />
             </label>
             <span class="text-muted perm-role-hint">
               名号：{{ globalRoleLabel(permUser?.role) }}
@@ -1739,7 +1783,7 @@ onBeforeUnmount(() => {
             <button v-if="changedCount > 0" class="perm-reset" @click="resetAllPerms">全部改回继承</button>
           </div>
 
-          <div v-if="permLoading" class="text-muted">加载中…</div>
+          <LoadingState v-if="permLoading" label="正在加载权限…" :size="28" />
           <template v-else-if="permData">
             <p v-if="!permGroups.length" class="text-muted perm-empty">没有匹配的权限</p>
             <div v-for="g in permGroups" :key="g.name" class="perm-group">
@@ -1773,22 +1817,18 @@ onBeforeUnmount(() => {
         <div class="modal-actions">
           <button class="btn btn-secondary" @click="showPerms = false">取消</button>
           <button class="btn btn-primary" :disabled="permSaving || permLoading" @click="savePerms">
-            {{ permSaving ? '保存中…' : '保存' }}
+            <LoadingIndicator v-if="permSaving" :size="18" decorative />{{ permSaving ? '保存中…' : '保存' }}
           </button>
         </div>
       </div>
     </div>
 
-    <div v-if="showSettings" class="modal-overlay" @click.self="showSettings = false">
+    <div v-if="!props.wallMode && showSettings" class="modal-overlay" @click.self="showSettings = false">
       <div ref="settingsModal" tabindex="-1" class="modal glass-strong" role="dialog" aria-modal="true" aria-label="用户设置">
         <h3>用户设置 · {{ settingsUser?.username }}</h3>
         <div class="form-group">
           <label>全局角色</label>
-          <select v-model="settingsForm.role">
-            <option value="user">普通用户</option>
-            <option value="admin">全局管理员</option>
-            <option value="super_admin">超级管理员</option>
-          </select>
+          <WallSelect v-model="settingsForm.role" aria-label="全局角色" :options="[{ value: 'user', label: '普通用户' }, { value: 'admin', label: '全局管理员' }, { value: 'super_admin', label: '超级管理员' }]" />
         </div>
         <div class="form-group">
           <label for="ban-duration">封禁时长 (分钟, 0=永久, 最长 525600)</label>
@@ -1796,12 +1836,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="form-group">
           <label for="ban-level">封禁级别</label>
-          <select id="ban-level" v-model="settingsForm.ban_level">
-            <option value="login">禁止登录</option>
-            <option value="post">禁止发帖</option>
-            <option value="chat">禁止聊天</option>
-            <option value="all">全部禁止</option>
-          </select>
+          <WallSelect id="ban-level" v-model="settingsForm.ban_level" :options="[{ value: 'login', label: '禁止登录' }, { value: 'post', label: '禁止发帖' }, { value: 'chat', label: '禁止聊天' }, { value: 'all', label: '全部禁止' }]" />
         </div>
         <div class="form-group">
           <label for="ban-reason">封禁原因 <span class="req">*</span></label>
@@ -1950,6 +1985,10 @@ h2 { font-size: 1.5rem; margin-bottom: 16px; }
 
 .error-banner { display: flex; align-items: center; gap: 8px; background: rgba(255,107,107,0.2); border: 1px solid rgba(255,107,107,0.3); color: var(--danger-light); padding: 12px 16px; border-radius: var(--radius-md); margin-bottom: 16px; }
 
+.wall-admin-context { margin: -8px 0 20px; line-height: 1.7; overflow-wrap: anywhere; }
+.wall-admin-migration { padding: 16px; border-radius: var(--radius-md); line-height: 1.8; margin-bottom: 16px; }
+.wall-admin-migration a { margin-left: 8px; }
+
 /* ===== 左侧栏 + 内容面板布局 ===== */
 .admin-layout {
   display: flex;
@@ -1983,6 +2022,8 @@ h2 { font-size: 1.5rem; margin-bottom: 16px; }
 }
 
 .side-item {
+  position: relative;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2004,16 +2045,26 @@ h2 { font-size: 1.5rem; margin-bottom: 16px; }
   color: var(--text-primary);
 }
 
-.side-item.active {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-1) 28%, transparent), var(--accent-soft));
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--primary);
+.side-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-1);
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
 }
 
-body.light-theme .side-item.active {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-1) 16%, transparent), var(--accent-soft));
+.side-item.active {
+  background: transparent;
+  color: var(--text-link);
+  font-weight: 600;
 }
+.side-item.active::before { opacity: 1; }
 
 .admin-panel { flex: 1; min-width: 0; animation: fadeIn 0.3s ease; }
 
@@ -2048,7 +2099,6 @@ body.light-theme .side-item.active {
   border-radius: var(--radius-md);
   position: relative;
   overflow: hidden;
-  border-top: 3px solid transparent;
 }
 
 .stat-card::before {
@@ -2069,13 +2119,6 @@ body.light-theme .side-item.active {
 .stat-red::before { background: var(--danger); }
 .stat-cyan::before { background: #17c3b2; }
 .stat-orange::before { background: #ffa502; }
-
-.stat-blue { border-top-color: #667eea; }
-.stat-purple { border-top-color: #a855f7; }
-.stat-green { border-top-color: #2ed573; }
-.stat-red { border-top-color: var(--danger); }
-.stat-cyan { border-top-color: #17c3b2; }
-.stat-orange { border-top-color: #ffa502; }
 
 .stat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .stat-icon {
@@ -2151,17 +2194,16 @@ body.light-theme .side-item.active {
 .req { color: var(--danger); }
 
 .filter-row { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
-.filter-row input, .filter-row select { flex: 1; min-width: 100px; }
+.filter-row input, .filter-row .wall-select { flex: 1; min-width: 100px; }
 
-select { background: var(--bg-input); border: 1px solid var(--control-border); color: var(--text-primary); padding: 6px 10px; border-radius: var(--radius-sm); font-size: 0.8125rem; }
-select option { background: var(--surface-raised); color: var(--text-primary); }
+.wall-select { padding: 6px 10px; font-size: 0.8125rem; }
 
 /* 成员管理按钮统一大小 */
 /* 成员管理的一排操作控件。原来 select 完全没样式（浏览器默认外观，高度与字号
    都和 .btn-sm 对不上），按钮又只有 min-width:68px —— 「移除」两字撑不满、
    四字标签又超出，于是宽高都不齐。这里统一高度与最小宽度。 */
 .actions .btn,
-.actions select {
+.actions .wall-select {
   min-height: 30px;
   box-sizing: border-box;
   font-size: 0.75rem;
@@ -2175,27 +2217,15 @@ select option { background: var(--surface-raised); color: var(--text-primary); }
   align-items: center;
   justify-content: center;
 }
-.actions select {
+.actions .wall-select {
   min-width: 112px;
-  padding: 0 28px 0 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-input);
-  color: var(--text-primary);
-  cursor: pointer;
-  /* 去掉系统外观，自己画一个小箭头，否则不同平台高度差异很大 */
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
-                    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 13px center, right 8px center;
-  background-size: 5px 5px, 5px 5px;
-  background-repeat: no-repeat;
+  padding: 0 10px;
 }
-.actions select:focus { outline: none; border-color: var(--accent-1); box-shadow: 0 0 0 3px var(--focus-ring); }
+.actions .wall-select:focus-visible { border-color: var(--text-link); }
 
 @media (max-width: 640px) {
   .actions { flex-wrap: wrap; }
-  .actions .btn, .actions select { flex: 1 1 auto; }
+  .actions .btn, .actions .wall-select { flex: 1 1 auto; }
 }
 
 .ann-form { padding: 20px; border-radius: var(--radius-md); margin-bottom: 16px; }
@@ -2214,7 +2244,7 @@ select option { background: var(--surface-raised); color: var(--text-primary); }
 .modal h3 { margin-bottom: 16px; }
 .modal .form-group { margin-bottom: 12px; }
 .modal .form-group label { display: block; margin-bottom: 4px; font-size: 0.8125rem; color: var(--text-secondary); }
-.modal .form-group input, .modal .form-group select { width: 100%; }
+.modal .form-group input, .modal .form-group .wall-select { width: 100%; }
 .modal-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 18px; }
 
 .report-list { display: flex; flex-direction: column; gap: 10px; }
@@ -2312,7 +2342,7 @@ select option { background: var(--surface-raised); color: var(--text-primary); }
 }
 
 /* 公告作用域 */
-.ann-scope select {
+.ann-scope .wall-select {
   padding: 4px 8px; border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text-primary);
 }
@@ -2339,7 +2369,7 @@ select option { background: var(--surface-raised); color: var(--text-primary); }
 .perm-modal { max-width: 820px; width: 94vw; }
 .perm-modal .modal-body { max-height: 68vh; overflow-y: auto; }
 .perm-scope-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-.perm-scope-row select {
+.perm-scope-row .wall-select {
   padding: 5px 9px; border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text-primary);
 }

@@ -81,12 +81,11 @@ client/.env 由 Vite 自动读取。BACKEND_ORIGIN 支持另一台主机/容器�
 
 生产静态前端继续使用相对 /api 地址。Vite 开发代理不会进入构建产物：独立部署 client/dist 时，网关需将 /api、/uploads、/rele、/dashboard 转发到后端，并保留路径及同源语义；项目现有 nginx 模板已如此配置。若其他客户端确需跨源直连 API，显式配置 ALLOWED_ORIGINS 为可信的完整源列表，不能将其当作权限控制；看板仍应经同源网关访问。
 
-## 启动脚本回归验证
+## 启动脚本与运行环境检查
 
 ```sh
 bash -n start.sh stop.sh deploy.sh deploy/install-server.sh
-node --test deploy/test/startup.test.cjs
 node deploy/check-runtime.cjs --server --client --sharp
 ```
 
-测试使用临时数据目录和动态空闲端口，覆盖参数拒绝、无副作用预检、无需前端的独立部署、进程归属校验、健康检查/关闭与代理头语义，不操作系统服务或生产数据库。Windows 运行验证需在 Windows/PowerShell 环境执行。
+上述命令检查 Shell 脚本语法及 Node.js、前端依赖和图片处理运行环境。Windows 运行验证需在 Windows/PowerShell 环境执行。

@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../api'
@@ -147,7 +148,7 @@ async function submit() {
             <button class="remove-btn" @click="removeImage(idx)" aria-label="删除图片"><Icon name="close" :size="14" /></button>
           </div>
           <button v-if="images.length < 9" class="add-image-btn" :disabled="uploading || loading" @click="pickImage">
-            <Icon name="image" :size="20" />
+            <LoadingIndicator v-if="uploading" :size="18" decorative /><Icon v-else name="image" :size="20" />
             <span>{{ uploading ? '上传中…' : '添加图片' }}</span>
           </button>
         </div>
@@ -173,7 +174,7 @@ async function submit() {
         :disabled="loading || uploading || !agreed || reportTypes.length === 0 || !content.trim()"
         @click="submit"
       >
-        {{ loading ? '提交中…' : '确认举报' }}
+        <LoadingIndicator v-if="loading" :size="18" decorative />{{ loading ? '提交中…' : '确认举报' }}
       </button>
     </div>
   </div>

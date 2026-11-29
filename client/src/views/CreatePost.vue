@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, computed, nextTick, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -239,7 +240,7 @@ async function doSubmit() {
             <button class="remove-img-btn" @click="removeImage(i)" aria-label="移除该图片"><Icon name="close" :size="13" /></button>
           </div>
           <label v-if="images.length < 9" class="add-image-btn" :class="{ disabled: uploading || loading }">
-            <span v-if="uploading">上传中...</span>
+            <span v-if="uploading"><LoadingIndicator :size="18" decorative />上传中...</span>
             <span v-else>添加图片</span>
             <input type="file" class="upload-input" aria-label="添加帖子图片" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" multiple @change="handleImageUpload" :disabled="uploading || loading" />
           </label>
@@ -253,7 +254,7 @@ async function doSubmit() {
 
       </fieldset>
       <div class="form-actions">
-        <button class="btn btn-primary" :disabled="loading || uploading || (!content.trim() && !images.length)" @click="submit">{{ loading ? '发布中...' : '发布' }}</button>
+        <button class="btn btn-primary" :disabled="loading || uploading || (!content.trim() && !images.length)" @click="submit"><LoadingIndicator v-if="loading" :size="18" decorative />{{ loading ? '发布中...' : '发布' }}</button>
         <button class="btn btn-secondary" @click="router.push('/')">取消</button>
       </div>
     </div>

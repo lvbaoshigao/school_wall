@@ -269,8 +269,20 @@ function wallContextWith(req, res, next, opts) {
   const wallId = resolved.id;
   if (!wallId) return res.status(400).json({ error: '缺少校园墙上下文 (X-Wall-Id)' });
 
-  const wall = req.db.prepare("SELECT id, status FROM walls WHERE id=?").get(wallId);
+  const wall = req.db.prepare("SELECT id, status, visibility, owner_id FROM walls WHERE id=?").get(wallId);
   if (!wall || wall.status !== 'active') return res.status(404).json({ error: '校园墙不存在或已停用' });
+
+  // 隐藏墙不允许普通成员进入内容区；墙主、墙管理者和被指定管理邀请的成员
+  // 仍可进入看板恢复可见性。显式传 wallId 查询权限，避免尚未设置 req.wallId 时
+  // 把当前请求误判成全局权限。
+  const hiddenManager = wall.visibility === 'hidden' && (
+    wall.owner_id === req.user.id ||
+    !!req.db.prepare('SELECT 1 FROM wall_invite_managers WHERE wall_id=? AND user_id=?').get(wallId, req.user.id)
+  );
+  const hiddenAllowed = wall.visibility !== 'hidden' || hiddenManager ||
+    req.can('global.moderate', 0) || req.can('wall.edit', wallId) ||
+    req.can('wall.member.view', wallId) || req.can('wall.stats.view', wallId);
+  if (!hiddenAllowed) return res.status(403).json({ error: '该校园墙已隐藏，当前无法进入', code: 'WALL_HIDDEN', wallId });
 
   const membership = req.db.prepare(
     "SELECT wall_role, status, wall_ban_until, wall_ban_reason FROM wall_members WHERE wall_id=? AND user_id=?"

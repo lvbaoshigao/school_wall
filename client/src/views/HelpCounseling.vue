@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../api'
@@ -73,7 +74,7 @@ async function submit() {
       </div>
 
       <button class="btn btn-primary" style="width: 100%" :disabled="loading || !content.trim()" @click="submit">
-        {{ loading ? '发送中…' : '匿名发送给树洞' }}
+        <LoadingIndicator v-if="loading" :size="18" decorative />{{ loading ? '发送中…' : '匿名发送给树洞' }}
       </button>
     </div>
   </div>

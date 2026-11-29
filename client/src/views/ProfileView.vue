@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -129,7 +130,7 @@ onUnmounted(() => controller?.abort())
           :disabled="friendPending || addingFriend"
           @click="addFriend"
         >
-          {{ addingFriend ? '发送中…' : friendPending ? '已发送请求' : '添加好友' }}
+          <LoadingIndicator v-if="addingFriend" :size="18" decorative />{{ addingFriend ? '发送中…' : friendPending ? '已发送请求' : '添加好友' }}
         </button>
         <button class="btn btn-secondary" @click="router.push('/')">返回首页</button>
       </div>
@@ -137,7 +138,7 @@ onUnmounted(() => controller?.abort())
   </div>
 
   <div v-else class="empty-state" :role="loadError ? 'alert' : 'status'" :aria-busy="loading">
-    <p>{{ loadError || '正在加载用户资料…' }}</p>
+    <p><LoadingIndicator v-if="!loadError" :size="28" decorative />{{ loadError || '正在加载用户资料…' }}</p>
     <button v-if="loadError" class="btn btn-primary" @click="loadUser">重新加载</button>
     <router-link v-if="loadError" class="btn btn-secondary" to="/">返回首页</router-link>
   </div>
@@ -250,7 +251,7 @@ onUnmounted(() => controller?.abort())
   gap: 12px;
 }
 .profile-view { max-width: 45rem; margin-inline: auto; }
-.profile-card { border-top: 3px solid var(--accent-1); padding: clamp(1.25rem, 4vw, 2rem); }
+.profile-card { padding: clamp(1.25rem, 4vw, 2rem); }
 .profile-info { min-width: 0; overflow-wrap: anywhere; }
 .profile-info h1 { font-size: 1.65rem; line-height: 1.35; letter-spacing: -.025em; }
 .avatar-lg, .avatar-placeholder { border-radius: var(--radius-lg); }

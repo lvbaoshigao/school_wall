@@ -1,4 +1,5 @@
 <script setup>
+import LoadingState from '../components/LoadingState.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
@@ -180,7 +181,7 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
     </div>
 
     <label class="tree-search">搜索对话内容<input v-model="search" type="search" maxlength="100" placeholder="搜索已加载的消息摘要" /></label>
-    <div v-if="loading" class="loading" role="status">正在加载树洞对话</div>
+    <LoadingState v-if="loading" label="正在加载树洞对话…" />
 
     <p v-else-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="loadConversations()">重试</button></p>
     <template v-else>

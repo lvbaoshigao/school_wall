@@ -243,6 +243,8 @@ async function initializeDB({ deferInitialSave = false } = {}) {
       owner_id INTEGER,
       status TEXT DEFAULT 'active',
       require_join_approval INTEGER DEFAULT 1,
+      visibility TEXT NOT NULL DEFAULT 'public',
+      invite_permission TEXT NOT NULL DEFAULT 'owner',
       created_at DATETIME DEFAULT (datetime('now','localtime'))
     );
     -- 墙成员关系 + 墙内角色。wall_role: owner|admin|tree_hole|member  status: pending|active
@@ -257,6 +259,29 @@ async function initializeDB({ deferInitialSave = false } = {}) {
       wall_ban_reason TEXT DEFAULT '',
       created_at DATETIME DEFAULT (datetime('now','localtime')),
       UNIQUE(wall_id, user_id)
+    );
+    -- 成员离开时清理其邀请授权；删除墙时清理授权与邀请码。
+    CREATE TABLE IF NOT EXISTS wall_invite_managers (
+      wall_id INTEGER NOT NULL REFERENCES walls(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL,
+      PRIMARY KEY (wall_id, user_id),
+      FOREIGN KEY (wall_id, user_id) REFERENCES wall_members(wall_id, user_id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS wall_invites (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      wall_id INTEGER NOT NULL REFERENCES walls(id) ON DELETE CASCADE,
+      code TEXT UNIQUE NOT NULL CHECK (length(code)=11 AND code GLOB '[A-Z][A-Z][A-Z][A-Z][A-Z]-[A-Z][A-Z][A-Z][A-Z][A-Z]'),
+      creator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      expiry TEXT NOT NULL DEFAULT '24h',
+      expires_at TEXT,
+      max_uses INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
+      remaining_uses INTEGER CHECK (remaining_uses IS NULL OR remaining_uses >= 0),
+      use_count INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      invalidated_at TEXT,
+      invalidated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      CHECK ((max_uses IS NULL AND remaining_uses IS NULL) OR (max_uses IS NOT NULL AND remaining_uses IS NOT NULL AND remaining_uses <= max_uses))
     );
     -- 封禁审计日志（全局与墙内共用）
     CREATE TABLE IF NOT EXISTS ban_logs (
@@ -546,6 +571,8 @@ async function initializeDB({ deferInitialSave = false } = {}) {
     addCol('walls', 'owner_id', 'INTEGER');
     addCol('walls', 'status', "TEXT DEFAULT 'active'");
     addCol('walls', 'require_join_approval', "INTEGER DEFAULT 1");
+    addCol('walls', 'visibility', "TEXT NOT NULL DEFAULT 'public'");
+    addCol('walls', 'invite_permission', "TEXT NOT NULL DEFAULT 'owner'");
     addCol('walls', 'created_at', "DATETIME DEFAULT (datetime('now','localtime'))");
 
     // wall_members（墙内封禁）
@@ -643,6 +670,8 @@ async function initializeDB({ deferInitialSave = false } = {}) {
   // first-message index entries are needed in this partial ordered index.
   wrapper.exec("CREATE INDEX IF NOT EXISTS idx_messages_tree_root ON messages(conversation_id, id) WHERE type='tree_hole'");
   wrapper.exec('CREATE INDEX IF NOT EXISTS idx_vote_options_vote ON vote_options(vote_id, id)');
+  wrapper.exec('CREATE INDEX IF NOT EXISTS idx_wall_invites_wall ON wall_invites(wall_id, id DESC)');
+  wrapper.exec('CREATE INDEX IF NOT EXISTS idx_walls_discovery ON walls(status, visibility)');
 
   if (!getSetting(wrapper, 'require_approval')) {
     setSetting(wrapper, 'require_approval', '0');

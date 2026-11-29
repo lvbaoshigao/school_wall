@@ -1,4 +1,5 @@
 <script setup>
+import LoadingIndicator from '../components/LoadingIndicator.vue'
 import { ref } from 'vue'
 import api from '../api'
 import { useToast } from '../composables/useToast'
@@ -92,13 +93,13 @@ async function submit() {
           <button class="remove-btn" @click="removeImage(idx)" aria-label="删除图片"><Icon name="close" :size="14" /></button>
         </div>
         <button v-if="images.length < 9" class="add-image-btn" :disabled="uploading" @click="pickImage">
-          <Icon name="image" :size="20" />
+          <LoadingIndicator v-if="uploading" :size="18" decorative /><Icon v-else name="image" :size="20" />
           <span>{{ uploading ? '上传中…' : '添加截图' }}</span>
         </button>
       </div>
     </div>
     <button class="btn btn-primary" :disabled="!title.trim() || !content.trim() || submitting || uploading" @click="submit">
-      {{ submitting ? '提交中…' : '提交反馈' }}
+      <LoadingIndicator v-if="submitting" :size="18" decorative />{{ submitting ? '提交中…' : '提交反馈' }}
     </button>
   </div>
 </template>

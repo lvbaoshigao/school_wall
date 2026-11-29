@@ -11,7 +11,7 @@ const { getSetting } = require('../db');
 const { hashPassword, verifyPassword, isPasswordInput } = require('../lib/password');
 const { checkQuota, encodeValidatedImage } = require('../lib/uploads');
 const { UPLOADS_DIR } = require('../lib/paths');
-const { setSessionCookie, clearSessionCookie, sessionCsrf, jsonSessionCsrf, readSession } = require('../lib/sessionCookie');
+const { setSessionCookie, clearSessionCookie, sessionCsrf, jsonSessionCsrf, readSession, writeSessionCookie } = require('../lib/sessionCookie');
 
 const AVATAR_DIR = path.join(UPLOADS_DIR, 'avatars');
 
@@ -246,6 +246,21 @@ router.post('/refresh', sessionCsrf, (req, res) => {
   const token = jwt.sign({ id: user.id, username: user.username, role: user.role, tv: user.token_version || 0,
     exp: Math.min(now + 7 * 24 * 60 * 60, session.expiresAt) }, SECRET, { algorithm: 'HS256' });
   res.json({ token });
+});
+
+// This browser preference is not an account preference: shared devices may choose differently.
+router.post('/cookie-preferences', sessionCsrf, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const { version, persistentLogin } = req.body;
+  if (Object.keys(req.body).length !== 2 || version !== 1 || typeof persistentLogin !== 'boolean' ||
+      req.get('X-Cookie-Consent') !== (persistentLogin ? 'v1:persistent' : 'v1:necessary')) {
+    return res.status(400).json({ error: 'Cookie 偏好无效，请重新选择' });
+  }
+  const session = readSession(req);
+  // Never mint a new credential or extend its fixed expiry when changing a preference.
+  // No cookie mutation on invalid/missing credentials: preserve newer login race protection.
+  if (session) writeSessionCookie(req, res, session.token, session.expiresAt, persistentLogin);
+  res.json({ version: 1, persistentLogin });
 });
 
 router.post('/logout', sessionCsrf, (req, res) => {

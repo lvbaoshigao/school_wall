@@ -39,6 +39,7 @@ const routes = [
   { path: '/votes', name: 'Votes', component: () => import('../views/Votes.vue'), meta: { auth: true, wall: true } },
   { path: '/vote/create', name: 'CreateVote', component: () => import('../views/CreateVote.vue'), meta: { auth: true, wall: true } },
   { path: '/vote/:id', name: 'VoteDetail', component: () => import('../views/VoteDetail.vue'), meta: { auth: true, wall: true } },
+  { path: '/wall/manage', name: 'WallManage', component: () => import('../views/Admin.vue'), props: { wallMode: true }, meta: { auth: true, wall: true } },
   { path: '/admin', name: 'Admin', component: () => import('../views/Admin.vue'), meta: { auth: true } },
   { path: '/help/counseling', name: 'HelpCounseling', component: () => import('../views/HelpCounseling.vue'), meta: { auth: true, wall: true } },
   { path: '/help/report', name: 'ReportForm', component: () => import('../views/ReportForm.vue'), meta: { auth: true, wall: true } },

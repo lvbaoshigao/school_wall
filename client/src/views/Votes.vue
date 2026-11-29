@@ -1,5 +1,5 @@
 <script setup>
-import SkeletonCard from '../components/SkeletonCard.vue'
+import LoadingState from '../components/LoadingState.vue'
 import { ref, watch, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../api'
@@ -69,9 +69,7 @@ onBeforeUnmount(() => { disposed = true; loadVersion++; clearInterval(clock) })
       <button class="btn btn-primary btn-sm" @click="router.push('/vote/create')">+ 发起投票</button>
     </div>
 
-    <div v-if="loading" class="skeleton-wrap" aria-busy="true" aria-label="正在加载投票">
-      <SkeletonCard v-for="i in 3" :key="i" :lines="2" />
-    </div>
+    <LoadingState v-if="loading" label="正在加载投票…" />
 
     <p v-else-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="loadVotes(page)">重试</button></p>
     <template v-else>
@@ -120,7 +118,6 @@ onBeforeUnmount(() => { disposed = true; loadVersion++; clearInterval(clock) })
 </template>
 
 <style scoped>
-.skeleton-wrap { display: flex; flex-direction: column; gap: var(--space-3); }
 .votes-page { animation: fadeIn 0.5s ease; min-width: 0; }
 .page-header > * { min-width: 0; }
 .page-header .btn { min-height: 44px; }

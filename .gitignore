@@ -52,7 +52,7 @@ pnpm-debug.log*
 lerna-debug.log*
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
-# 测试输出与缓存（保留 test/ 和 *.test.* 测试源码）
+# 测试输出与缓存
 coverage/
 .nyc_output/
 .tap/
