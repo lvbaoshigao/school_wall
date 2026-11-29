@@ -7,6 +7,7 @@ import { useUserStore } from '../stores/user'
 import { useWallStore } from '../stores/wall'
 import { useSettingsStore } from '../stores/settings'
 import { useTimeAgo } from '../composables/useTimeAgo'
+import { useVisiblePolling } from '../composables/useVisiblePolling'
 import { useToast } from '../composables/useToast'
 import { createSocialScope, pollMilliseconds } from '../components/chat-social/socialState'
 import Icon from '../components/Icon.vue'
@@ -47,7 +48,6 @@ let disposed = false
 let friendVersion = 0
 let summaryVersion = 0
 let summaryRequest
-let timer
 const dense = computed(() => settingsStore.prefs.chat_density === 'compact')
 const showTimestamps = computed(() => settingsStore.prefs.chat_show_timestamps !== false)
 const unreadTotal = computed(() => conversations.value.reduce((sum, item) => sum + Math.max(0, Number(item.unread_count) || 0), 0))
@@ -61,6 +61,7 @@ function restoreOpened() {
   } catch { /* 浏览器禁用存储时仍可正常聊天。 */ }
 }
 async function loadFriends() {
+  if (!polling.isActive.value) return
   const version = ++friendVersion
   const request = scope.request()
   loading.value = true
@@ -74,7 +75,7 @@ async function loadFriends() {
   finally { if (request.current() && version === friendVersion) loading.value = false; request.release() }
 }
 async function loadConversations(append = false, silent = false) {
-  if (disposed || append && (!hasMore.value || loadingMore.value || summariesLoading.value) || silent && loadingMore.value) return
+  if (disposed || !polling.isActive.value || append && (!hasMore.value || loadingMore.value || summariesLoading.value) || silent && (loadingMore.value || summariesLoading.value)) return
   summaryRequest?.cancel()
   const request = scope.request()
   summaryRequest = request
@@ -166,26 +167,24 @@ function openChat(friendId) {
   try { if (userStore.user?.id) globalThis.sessionStorage?.setItem(openedStorageKey(), JSON.stringify(openedAt.value)) } catch {}
   router.push('/chat/' + id)
 }
-function stopPolling() { clearTimeout(timer); timer = null }
-function startPolling() {
-  stopPolling()
-  if (disposed || document.visibilityState === 'hidden') return
-  timer = setTimeout(async () => {
-    if (activeTab.value === 'recent') await loadConversations(false, true)
-    startPolling()
-  }, pollMilliseconds(settingsStore.prefs.chat_poll_interval))
-}
+const polling = useVisiblePolling(() => Promise.all([
+  loading.value ? loadFriends() : undefined,
+  summariesLoading.value || activeTab.value === 'recent' ? loadConversations(false, !summariesLoading.value) : undefined,
+]), {
+  interval: () => pollMilliseconds(settingsStore.prefs.chat_poll_interval),
+  enabled: () => userStore.isLoggedIn,
+  immediate: true,
+})
 function resetContext() {
-  scope.reset(); friendVersion++; summaryVersion++; stopPolling()
+  scope.reset(); friendVersion++; summaryVersion++
   friends.value = []; pendingRequests.value = []; conversations.value = []; query.value = ''; cursor.value = null; hasMore.value = false
   busy.value = new Set(); actionBusy.value = false; showDeleteConfirm.value = showBlockConfirm.value = false
-  restoreOpened(); loadFriends(); loadConversations(); startPolling()
+  loading.value = summariesLoading.value = true
+  restoreOpened(); polling.refresh()
 }
-function onVisibilityChange() { if (document.visibilityState === 'visible') { loadConversations(false, true); startPolling() } else stopPolling() }
 watch(() => [wallStore.currentWallId, userStore.sessionRevision, userStore.token], resetContext)
-watch(() => settingsStore.prefs.chat_poll_interval, startPolling)
-onMounted(() => { restoreOpened(); loadFriends(); loadConversations(); startPolling(); document.addEventListener('visibilitychange', onVisibilityChange) })
-onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); document.removeEventListener('visibilitychange', onVisibilityChange) })
+onMounted(restoreOpened)
+onBeforeUnmount(() => { disposed = true; scope.dispose() })
 </script>
 
 <template>

@@ -6,6 +6,7 @@ import { useUserStore } from '../stores/user'
 import { useWallStore } from '../stores/wall'
 import { useSettingsStore } from '../stores/settings'
 import { useTimeAgo } from '../composables/useTimeAgo'
+import { useVisiblePolling } from '../composables/useVisiblePolling'
 import api, { getSessionToken, getApiErrorMessage } from '../api'
 import { useToast } from '../composables/useToast'
 import { createSocialScope, anonymousMessages, mergeMessages, pollMilliseconds, isNearBottom } from '../components/chat-social/socialState'
@@ -53,7 +54,6 @@ let disposed = false
 let loadVersion = 0
 let contextVersion = 0
 let latestRequest
-let refreshTimer = null
 const emojis = ['😀', '😂', '😊', '🥰', '🤔', '😅', '😢', '🥺', '👍', '👏', '🙏', '💪', '❤️', '💕', '🎉', '🌟', '🙂', '😉', '🤗', '😌', '🌱', '☀️', '🍀', '🌷']
 
 function applyMeta(data) {
@@ -63,12 +63,12 @@ function applyMeta(data) {
 }
 function conversationPath() { return '/messages/tree-hole/' + encodeURIComponent(String(route.params.conversationId || '')) }
 function denyAccess() {
-  scope.reset(); loadVersion++; stopPolling()
+  scope.reset(); loadVersion++
   chatMessages.value = []; canReport.value = false; hasMoreHistory.value = false; isClosed.value = true
   copyFallback.value = ''; unseenCount.value = 0; loading.value = loadingHistory.value = sending.value = closing.value = reporting.value = false
 }
 async function loadMessages(silent = false) {
-  if (disposed || silent && loadingHistory.value) return
+  if (disposed || !polling.isActive.value || silent && loadingHistory.value) return
   latestRequest?.cancel()
   const request = scope.request()
   latestRequest = request
@@ -115,7 +115,7 @@ async function loadMessages(silent = false) {
     loadError.value = getApiErrorMessage(e, e.response?.status === 403 || e.response?.status === 404 ? '对话不存在或当前无权访问' : '对话加载失败，请重试')
   } finally { if (request.current() && version === loadVersion) loading.value = false; request.release() }
 }
-async function retryMessages() { await loadMessages(); if (!disposed) startPolling() }
+async function retryMessages() { await loadMessages(); polling.restart() }
 async function loadOlderMessages() {
   if (loadingHistory.value || !hasMoreHistory.value || !historyCursor.value || loading.value) return
   const request = scope.request()
@@ -168,7 +168,6 @@ async function closeConversation() {
     await api.post(conversationPath() + '/close', {}, request.config)
     if (!request.current()) return
     isClosed.value = true
-    stopPolling()
     await loadMessages(true)
   } catch (e) { if (request.current()) toast.error(getApiErrorMessage(e, '关闭失败')) }
   finally { if (request.current()) closing.value = false; request.release() }
@@ -203,34 +202,24 @@ async function copyMessage(message) {
 }
 function scrollToBottom() { const area = messagesArea.value; if (area) area.scrollTop = area.scrollHeight; unseenCount.value = 0 }
 function onMessagesScroll() { if (isNearBottom(messagesArea.value)) unseenCount.value = 0 }
-function stopPolling() { clearTimeout(refreshTimer); refreshTimer = null }
-function startPolling() {
-  stopPolling()
-  if (disposed || isClosed.value || document.visibilityState === 'hidden') return
-  const version = contextVersion
-  refreshTimer = setTimeout(async () => { await loadMessages(true); if (!disposed && version === contextVersion) startPolling() }, pollMilliseconds(settingsStore.prefs.chat_poll_interval))
-}
-async function onVisibilityChange() {
-  stopPolling()
-  if (disposed || document.visibilityState !== 'visible') return
-  const version = contextVersion
-  await loadMessages(true)
-  if (!disposed && version === contextVersion) startPolling()
-}
+const polling = useVisiblePolling(() => loadMessages(true), {
+  interval: () => isClosed.value || loading.value ? 0 : pollMilliseconds(settingsStore.prefs.chat_poll_interval),
+  enabled: () => userStore.isLoggedIn,
+  onPause: () => latestRequest?.cancel(),
+})
 async function openConversation() {
-  scope.reset(); stopPolling(); contextVersion++; loadVersion++
+  scope.reset(); contextVersion++; loadVersion++
   const version = contextVersion
   chatMessages.value = []; newMessage.value = ''; loading.value = true; sending.value = closing.value = reporting.value = false
   isClosed.value = isInitiator.value = canReport.value = false; loadingHistory.value = false; hasMoreHistory.value = false; historyCursor.value = null
   showReportConfirm.value = showCloseConfirm.value = showEmoji.value = false
   loadError.value = historyError.value = sendError.value = copyFallback.value = operationStatus.value = ''; unseenCount.value = 0
   await loadMessages()
-  if (!disposed && version === contextVersion) startPolling()
+  if (!disposed && version === contextVersion) polling.restart()
 }
 watch(() => [route.params.conversationId, wallStore.currentWallId, userStore.sessionRevision, userStore.token], openConversation)
-watch(() => settingsStore.prefs.chat_poll_interval, startPolling)
-onMounted(() => { document.addEventListener('visibilitychange', onVisibilityChange); return openConversation() })
-onBeforeUnmount(() => { disposed = true; scope.dispose(); loadVersion++; contextVersion++; stopPolling(); document.removeEventListener('visibilitychange', onVisibilityChange) })
+onMounted(openConversation)
+onBeforeUnmount(() => { disposed = true; scope.dispose(); loadVersion++; contextVersion++ })
 </script>
 
 <template>

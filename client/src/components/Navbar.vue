@@ -8,7 +8,7 @@ import api from '../api'
 import AvatarIcon from './AvatarIcon.vue'
 import Icon from './Icon.vue'
 import LoadingState from './LoadingState.vue'
-import { useMarkdown } from '../composables/useMarkdown'
+import { useVisiblePolling } from '../composables/useVisiblePolling'
 import { useToast } from '../composables/useToast'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { observeScrollProgress } from '../composables/useScrollProgress'
@@ -25,7 +25,6 @@ const userStore = useUserStore()
 const wallStore = useWallStore()
 const settingsStore = useSettingsStore()
 const router = useRouter()
-const { renderMarkdown, renderPlainText, truncateText } = useMarkdown()
 const toast = useToast()
 const { openPreferences } = useCookieConsent()
 function openCookiePreferences() {
@@ -46,7 +45,7 @@ const unreadChat = ref(0)
 const unreadTreeHole = ref(0)
 const unreadSystem = ref(0)
 const unreadAnnouncement = ref(0)
-let unreadTimer = null
+let unreadController = null
 let stopScrollProgress = null
 
 const isLoggedIn = computed(() => userStore.isLoggedIn)
@@ -81,11 +80,13 @@ function selectWall(id) {
 }
 
 async function fetchUnread() {
-  if (!userStore.isLoggedIn) return
+  if (!unreadPolling.isActive.value) return
   const scope = unreadScope.value
+  const controller = new AbortController()
+  unreadController = controller
   try {
-    const res = await api.get('/messages/unread-count')
-    if (scope !== unreadScope.value || !userStore.isLoggedIn) return
+    const res = await api.get('/messages/unread-count', { signal: controller.signal })
+    if (controller.signal.aborted || scope !== unreadScope.value || !userStore.isLoggedIn) return
     unreadCount.value = res.data.count || 0
     unreadChat.value = res.data.chat || 0
     unreadTreeHole.value = res.data.treeHole || 0
@@ -94,15 +95,13 @@ async function fetchUnread() {
   } catch {}
 }
 
-// 轮询间隔来自「设置 → 通知与提醒 → 未读检查频率」；'0' 表示只在进页面时查一次
-function restartUnreadTimer() {
-  clearInterval(unreadTimer)
-  unreadTimer = null
-  const seconds = parseInt(settingsStore.prefs.unread_interval, 10)
-  if (Number.isFinite(seconds) && seconds > 0) {
-    unreadTimer = setInterval(fetchUnread, seconds * 1000)
-  }
-}
+// 频率为 0 时不循环；回到前台仍刷新一次，避免未读提示过期。
+const unreadPolling = useVisiblePolling(fetchUnread, {
+  interval: () => parseInt(settingsStore.prefs.unread_interval, 10) * 1000,
+  enabled: () => userStore.isLoggedIn,
+  immediate: true,
+  onPause: () => unreadController?.abort(),
+})
 
 // 点击下拉菜单外部时收起所有打开的菜单（墙切换 / 发布类下拉 / 头像菜单）。
 // 此前完全没有外部关闭逻辑：点开后再点页面空白处，菜单会一直挂着。
@@ -162,30 +161,23 @@ onMounted(() => {
   stopScrollProgress = observeScrollProgress(navRef.value)
   document.addEventListener('click', onDocClick, true)
   window.addEventListener('resize', onResize)
-  if (userStore.isLoggedIn) {
-    fetchUnread()
-    restartUnreadTimer()
-  }
 })
 
-// 改完设置立即生效，不需要刷新
-watch(() => settingsStore.prefs.unread_interval, () => {
-  if (userStore.isLoggedIn) restartUnreadTimer()
-})
 watch(unreadScope, () => {
-  clearInterval(unreadTimer)
+  unreadController?.abort()
   unreadCount.value = unreadChat.value = unreadTreeHole.value = unreadSystem.value = unreadAnnouncement.value = 0
   closeMenus()
   closeAnnouncements()
-  if (userStore.isLoggedIn) { fetchUnread(); restartUnreadTimer() }
-})
+  if (userStore.isLoggedIn) unreadPolling.refresh()
+}, { flush: 'sync' })
 watch(() => router.currentRoute.value.fullPath, closeMenus)
 
 onUnmounted(() => {
   stopScrollProgress?.()
   document.removeEventListener('click', onDocClick, true)
   window.removeEventListener('resize', onResize)
-  clearInterval(unreadTimer)
+  unreadController?.abort()
+  closeAnnouncements()
 })
 
 async function logout() {
@@ -258,6 +250,15 @@ const announcementList = ref([])
 const announcementLoading = ref(false)
 const announcementError = ref('')
 let announcementRequest = 0
+let announcementController = null
+let announcementRenderer = null
+let rendererLoading = null
+function loadAnnouncementRenderer() {
+  if (!rendererLoading) {
+    rendererLoading = import('../composables/useMarkdown').then(module => module.useMarkdown()).catch(error => { rendererLoading = null; throw error })
+  }
+  return rendererLoading
+}
 const showAnnDetail = ref(false)
 const selectedAnn = ref(null)
 const annModalRef = ref(null)
@@ -266,21 +267,29 @@ const annModalRef = ref(null)
 useFocusTrap(showAnnouncementModal, annModalRef, closeAnnouncements)
 
 async function fetchAnnouncements() {
+  if (!showAnnouncementModal.value || !userStore.isLoggedIn) return
   const request = ++announcementRequest
   const scope = unreadScope.value
+  announcementController?.abort()
+  const controller = new AbortController()
+  announcementController = controller
   announcementLoading.value = true
   announcementError.value = ''
   try {
-    const res = await api.get('/announcements')
-    if (request !== announcementRequest || scope !== unreadScope.value) return
+    const [res, renderer] = await Promise.all([
+      api.get('/announcements', { signal: controller.signal }),
+      loadAnnouncementRenderer(),
+    ])
+    if (controller.signal.aborted || request !== announcementRequest || scope !== unreadScope.value || !showAnnouncementModal.value) return
     if (!Array.isArray(res.data)) throw new Error('Invalid announcements')
+    announcementRenderer = renderer
     announcementList.value = res.data
     // 仅在实际读取成功后标记，失败时保留未读提示。
-    api.put('/messages/read-all', { type: 'announcement' }).then(() => {
-      if (scope === unreadScope.value) unreadAnnouncement.value = 0
+    api.put('/messages/read-all', { type: 'announcement' }, { signal: controller.signal }).then(() => {
+      if (!controller.signal.aborted && request === announcementRequest && scope === unreadScope.value) unreadAnnouncement.value = 0
     }).catch(() => {})
   } catch {
-    if (request === announcementRequest && scope === unreadScope.value) announcementError.value = '公告加载失败，请检查网络后重试'
+    if (!controller.signal.aborted && request === announcementRequest && scope === unreadScope.value) announcementError.value = '公告加载失败，请检查网络后重试'
   } finally {
     if (request === announcementRequest) announcementLoading.value = false
   }
@@ -295,6 +304,8 @@ function openAnnouncements() {
 
 function closeAnnouncements() {
   announcementRequest++
+  announcementController?.abort()
+  announcementList.value = []
   announcementLoading.value = false
   showAnnouncementModal.value = false
   showAnnDetail.value = false
@@ -307,7 +318,8 @@ function openAnnDetail(ann) {
 }
 
 function renderAnnouncement(announcement) {
-  return announcement?.is_markdown ? renderMarkdown(announcement.content) : renderPlainText(announcement?.content)
+  if (!announcementRenderer) return ''
+  return announcement?.is_markdown ? announcementRenderer.renderMarkdown(announcement.content) : announcementRenderer.renderPlainText(announcement?.content)
 }
 </script>
 
@@ -558,7 +570,7 @@ function renderAnnouncement(announcement) {
                 <strong>{{ a.title }}</strong>
                 <span class="text-muted" style="font-size:12px">{{ new Date(a.created_at).toLocaleDateString() }}</span>
               </div>
-              <div class="ann-item-body">{{ truncateText(a.content, 80, !!a.is_markdown) }}</div>
+              <div class="ann-item-body">{{ announcementRenderer?.truncateText(a.content, 80, !!a.is_markdown) }}</div>
               <div class="ann-item-footer text-muted">—— {{ a.author_name }}</div>
             </div>
           </div>

@@ -12,6 +12,7 @@ import CookieConsent from './components/CookieConsent.vue'
 import api, { readStorage, restoreSession } from './api'
 import { useToast } from './composables/useToast'
 import { focusIfActive } from './utils/focus.js'
+import { isLiteMode } from './utils/performance'
 
 const userStore = useUserStore()
 const wallStore = useWallStore()
@@ -52,7 +53,7 @@ const themeMode = computed(() => {
   return legacy === 'light' || legacy === 'dark' ? legacy : 'system'
 })
 const currentTheme = computed(() => themeMode.value === 'system' ? (systemDark.value ? 'dark' : 'light') : themeMode.value)
-const wallpaperEnabled = computed(() => settingsStore.prefs.wallpaper_enabled !== false)
+const wallpaperEnabled = computed(() => settingsStore.prefs.wallpaper_enabled !== false && !isLiteMode.value)
 const wallpaperSource = computed(() => settingsStore.prefs.wallpaper_source === 'local' ? 'local' : 'bing')
 const wallpaperNoticeMessage = computed(() => {
   if (wallpaperNotice.value === 'fallback') return '必应壁纸暂不可用，已改用本地壁纸。'
@@ -115,11 +116,13 @@ function updateViewport() {
   const inset = Math.abs(scale - 1) < 0.05 ? Math.max(0, window.innerHeight - height - top) : 0
   const editing = document.activeElement?.matches?.('textarea, input:not([type="button"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]), [contenteditable="true"]')
   const root = document.documentElement
-  root.style.setProperty('--visual-viewport-height', height + 'px')
-  root.style.setProperty('--visual-viewport-width', width + 'px')
-  root.style.setProperty('--visual-viewport-offset-top', top + 'px')
-  root.style.setProperty('--keyboard-inset-bottom', inset + 'px')
-  root.dataset.keyboardOpen = editing && inset > 120 ? 'on' : 'off'
+  const values = [height, width, top, inset]
+  viewportProperties.forEach((name, index) => {
+    const value = values[index] + 'px'
+    if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value)
+  })
+  const keyboardOpen = editing && inset > 120 ? 'on' : 'off'
+  if (root.dataset.keyboardOpen !== keyboardOpen) root.dataset.keyboardOpen = keyboardOpen
 }
 function scheduleViewport() {
   if (!viewportFrame) viewportFrame = window.requestAnimationFrame(updateViewport)
@@ -128,9 +131,10 @@ watch(isConversationLayout, conversation => {
   document.documentElement.dataset.appLayout = conversation ? 'conversation' : 'page'
 }, { immediate: true })
 watch([wallpaperEnabled, wallpaperSource], ([enabled]) => {
-  if (enabled && mounted.value && !wallpaperInitializing) getRandomWallpaper()
+  if (enabled && mounted.value && !wallpaperInitializing) scheduleWallpaper()
   else if (!enabled) {
     wallpaperRequest++
+    cancelScheduledWallpaper()
     cancelWallpaperWork()
     wallpaperUrl.value = ''
     wallpaperLoaded.value = false
@@ -138,6 +142,39 @@ watch([wallpaperEnabled, wallpaperSource], ([enabled]) => {
     wallpaperTotal = 0
   }
 }, { flush: 'sync' })
+
+let wallpaperIdle = null
+let wallpaperDelay = null
+function cancelScheduledWallpaper() {
+  if (wallpaperIdle !== null) window.cancelIdleCallback?.(wallpaperIdle)
+  if (wallpaperDelay !== null) clearTimeout(wallpaperDelay)
+  wallpaperIdle = wallpaperDelay = null
+}
+function scheduleWallpaper() {
+  cancelScheduledWallpaper()
+  if (wallpaperAbort) { wallpaperRequest++; cancelWallpaperWork() }
+  if (!mounted.value || !wallpaperEnabled.value || wallpaperInitializing || document.hidden) return
+  const load = () => {
+    wallpaperIdle = wallpaperDelay = null
+    if (mounted.value && wallpaperEnabled.value && !document.hidden) getRandomWallpaper()
+  }
+  if (window.requestIdleCallback) wallpaperIdle = window.requestIdleCallback(load, { timeout: 1600 })
+  else wallpaperDelay = setTimeout(load, 300)
+}
+function changeWallpaper() {
+  if (isLiteMode.value) {
+    toast.info('流畅模式已暂停壁纸，可在设置 → 外观切换本机性能模式。')
+    return
+  }
+  cancelScheduledWallpaper()
+  getRandomWallpaper(true)
+}
+function onVisibilityChange() {
+  if (document.hidden) {
+    cancelScheduledWallpaper()
+    if (wallpaperAbort) { wallpaperRequest++; cancelWallpaperWork() }
+  } else if (!wallpaperLoaded.value) scheduleWallpaper()
+}
 
 function cancelWallpaperWork() {
   wallpaperAbort?.abort()
@@ -160,6 +197,8 @@ function safeWallpaperUrl(value) {
 function preloadWallpaper(url) {
   return new Promise((resolve, reject) => {
     const image = new window.Image()
+    image.decoding = 'async'
+    image.fetchPriority = 'low'
     let finished = false
     const finish = error => {
       if (finished) return
@@ -281,7 +320,8 @@ onMounted(async () => {
   window.addEventListener('resize', scheduleViewport)
   window.addEventListener('orientationchange', scheduleViewport)
   window.visualViewport?.addEventListener('resize', scheduleViewport)
-  window.visualViewport?.addEventListener('scroll', scheduleViewport)
+  window.visualViewport?.addEventListener('scroll', scheduleViewport, { passive: true })
+  document.addEventListener('visibilitychange', onVisibilityChange)
   document.addEventListener('focusin', scheduleViewport)
   document.addEventListener('focusout', scheduleViewport)
   try { await restoreSession() } catch { /* 路由和登录表单保留重试入口。 */ }
@@ -292,11 +332,12 @@ onMounted(async () => {
     }
   }
   wallpaperInitializing = false
-  if (mounted.value) getRandomWallpaper()
+  if (mounted.value) scheduleWallpaper()
 })
 onBeforeUnmount(() => {
   mounted.value = false
   wallpaperRequest++
+  cancelScheduledWallpaper()
   cancelWallpaperWork()
   systemTheme?.removeEventListener?.('change', onSystemThemeChange)
   window.removeEventListener('resize', scheduleViewport)
@@ -305,6 +346,7 @@ onBeforeUnmount(() => {
   window.visualViewport?.removeEventListener('scroll', scheduleViewport)
   document.removeEventListener('focusin', scheduleViewport)
   document.removeEventListener('focusout', scheduleViewport)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   if (viewportFrame) window.cancelAnimationFrame(viewportFrame)
   for (const name of viewportProperties) document.documentElement.style.removeProperty(name)
   delete document.documentElement.dataset.keyboardOpen
@@ -326,6 +368,8 @@ onBeforeUnmount(() => {
         @error="onWallpaperError"
         alt=""
         class="wallpaper-img"
+        decoding="async"
+        fetchpriority="low"
       />
       <div class="wallpaper-overlay"></div>
     </div>
@@ -333,7 +377,7 @@ onBeforeUnmount(() => {
     <div class="bg-gradient"></div>
 
     <Navbar
-      @change-wallpaper="getRandomWallpaper(true)"
+      @change-wallpaper="changeWallpaper"
       @toggle-theme="toggleTheme"
       :theme="currentTheme"
       :theme-mode="themeMode"
@@ -348,7 +392,7 @@ onBeforeUnmount(() => {
              更致命的是 Home 等页面每次路径变化都重建，keep-alive 等于完全失效。 -->
         <!-- 认证与集中管理页独立于当前校园墙，避免身份初始化或跨墙刷新时销毁操作状态。 -->
         <component v-if="route.meta.guest || route.meta.independentWallScope" :is="Component" :key="route.name || route.path" />
-        <keep-alive v-else :key="cacheScope" :include="['Home', 'Votes', 'Chat', 'Inbox']" :max="5">
+        <keep-alive v-else :key="cacheScope" :include="['Home', 'Votes', 'Chat', 'Inbox']" :max="isLiteMode ? 2 : 5">
           <component :is="Component" :key="route.name || route.path" />
         </keep-alive>
       </router-view>

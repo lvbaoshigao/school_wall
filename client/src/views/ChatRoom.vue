@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import { useSettingsStore } from '../stores/settings'
 import { useToast } from '../composables/useToast'
+import { useVisiblePolling } from '../composables/useVisiblePolling'
 import api from '../api'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import Icon from '../components/Icon.vue'
@@ -81,7 +82,6 @@ let searchVersion = 0
 let searchController = null
 let conversationEpoch = 0
 let accountEpoch = 0
-let refreshTimer = null
 let longPressTimer = null
 let highlightTimer = null
 let latestKnownId = 0
@@ -164,7 +164,7 @@ function cancelHistoryLoads() {
 
 // Legacy callers retain loadMessages(silent); request versions also guard servers that ignore abort.
 async function loadMessages(silent = false) {
-  if (disposed) return
+  if (disposed || !polling.isActive.value) return
   if (!silent) cancelHistoryLoads()
   const userId = String(route.params.id)
   const version = ++loadVersion
@@ -226,7 +226,7 @@ async function loadMessages(silent = false) {
   } finally {
     if (!disposed && version === loadVersion && epoch === conversationEpoch) {
       loading.value = false
-      if (!silent) startPolling()
+      if (!silent) polling.restart()
     }
   }
 }
@@ -242,7 +242,6 @@ async function loadHistory(direction = 'before') {
   historyLoading.value = true
   historyDirection.value = direction
   historyError.value = ''
-  stopPolling()
   try {
     const res = await api.get('/messages/conversation/' + route.params.id, { params: { [direction]: cursor, limit: PAGE_SIZE, mark_read: 0 }, signal: controller.signal })
     if (disposed || epoch !== conversationEpoch || version !== historyVersion) return
@@ -259,7 +258,7 @@ async function loadHistory(direction = 'before') {
   } catch (e) {
     if (!controller.signal.aborted && epoch === conversationEpoch) historyError.value = e.response?.data?.error || '历史消息加载失败，可重试'
   } finally {
-    if (!disposed && epoch === conversationEpoch && version === historyVersion) { historyLoading.value = false; startPolling() }
+    if (!disposed && epoch === conversationEpoch && version === historyVersion) { historyLoading.value = false; polling.restart() }
   }
 }
 function scrollToBottom() {
@@ -305,7 +304,6 @@ async function jumpToMessage(id) {
     const version = historyVersion
     const controller = new AbortController()
     historyController = controller
-    stopPolling()
     try {
       const res = await api.get('/messages/conversation/' + route.params.id, { params: { around_id: id, limit: PAGE_SIZE, mark_read: 0 }, signal: controller.signal })
       if (disposed || epoch !== conversationEpoch || version !== historyVersion) return
@@ -320,7 +318,7 @@ async function jumpToMessage(id) {
     } catch (e) {
       if (!controller.signal.aborted && epoch === conversationEpoch) toast.error(e.response?.status === 404 ? '原消息已删除或不可见' : '定位失败，请重试')
       return
-    } finally { if (!disposed && epoch === conversationEpoch && version === historyVersion) { contextLoading.value = false; startPolling() } }
+    } finally { if (!disposed && epoch === conversationEpoch && version === historyVersion) { contextLoading.value = false; polling.restart() } }
   }
   await nextTick()
   if (disposed || epoch !== conversationEpoch) return
@@ -518,21 +516,13 @@ async function submitReport() {
   } catch (e) { toast.error(e.response?.data?.error || '举报失败') }
   finally { reportSubmitting.value = false }
 }
-function stopPolling() { clearTimeout(refreshTimer); refreshTimer = null }
-function startPolling() {
-  stopPolling()
-  if (disposed || document.visibilityState === 'hidden') return
-  refreshTimer = setTimeout(async () => {
-    if (!historyLoading.value && !contextLoading.value) await loadMessages(true)
-    startPolling()
-  }, pollMs.value)
-}
-async function onVisibilityChange() {
-  stopPolling()
-  if (document.visibilityState !== 'visible' || disposed) return
-  await loadMessages(true)
-  startPolling()
-}
+const polling = useVisiblePolling(async () => {
+  if (!historyLoading.value && !contextLoading.value) await loadMessages(!loading.value)
+}, {
+  interval: () => loading.value || historyLoading.value || contextLoading.value ? 0 : pollMs.value,
+  enabled: () => userStore.isLoggedIn,
+  onPause: cancelLoads,
+})
 function updateViewport() {
   if (nearBottom.value && !viewingContext.value) nextTick(scrollToBottom)
 }
@@ -546,8 +536,8 @@ async function openConversation() {
   saveDraft()
   const epoch = ++conversationEpoch
   cancelLoads()
-  stopPolling()
   restoringDraft = true
+  loading.value = true
   messages.value = []; chatUser.value = null; newMessage.value = ''; replyTo.value = null; outbox.value = []
   activeSendId = null; sending.value = false
   latestKnownId = 0; oldestCursor = null; hasMore.value = false; hasMoreAfter.value = false
@@ -560,13 +550,13 @@ async function openConversation() {
   if (draftOwner.accountId) restoreDraft()
   restoringDraft = false
   await loadMessages()
-  if (disposed || epoch !== conversationEpoch) return
+  if (disposed || epoch !== conversationEpoch || !polling.isActive.value) return
   await validateDraftReply()
   if (disposed || epoch !== conversationEpoch) return
   await nextTick()
   scrollToBottom()
   updateViewport()
-  startPolling()
+  polling.restart()
 }
 watch([newMessage, replyTo], saveDraft, { deep: true, flush: 'sync' })
 watch(() => route.params.id, openConversation, { flush: 'sync' })
@@ -576,12 +566,10 @@ watch(() => userStore.user?.id, (id, previousId) => {
   draftOwner = null
   sending.value = false
   if (id) openConversation()
-  else { conversationEpoch++; cancelLoads(); stopPolling(); messages.value = []; outbox.value = []; newMessage.value = ''; replyTo.value = null }
+  else { conversationEpoch++; cancelLoads(); messages.value = []; outbox.value = []; newMessage.value = ''; replyTo.value = null }
 }, { flush: 'sync' })
-watch(pollMs, () => startPolling())
 onMounted(async () => {
   document.addEventListener('click', hideContextMenu)
-  document.addEventListener('visibilitychange', onVisibilityChange)
   window.visualViewport?.addEventListener?.('resize', updateViewport)
   window.visualViewport?.addEventListener?.('scroll', updateViewport)
   window.addEventListener?.('resize', updateViewport)
@@ -591,10 +579,8 @@ onBeforeUnmount(() => {
   saveDraft()
   disposed = true
   cancelLoads()
-  stopPolling()
   clearTimeout(longPressTimer); clearTimeout(highlightTimer)
   document.removeEventListener('click', hideContextMenu)
-  document.removeEventListener('visibilitychange', onVisibilityChange)
   window.visualViewport?.removeEventListener?.('resize', updateViewport)
   window.visualViewport?.removeEventListener?.('scroll', updateViewport)
   window.removeEventListener?.('resize', updateViewport)

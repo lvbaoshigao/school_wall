@@ -109,6 +109,7 @@ function markdownBody(content) {
     if (!src) { image.remove(); continue }
     image.setAttribute('src', src)
     image.setAttribute('loading', 'lazy')
+    image.setAttribute('decoding', 'async')
     image.setAttribute('referrerpolicy', 'no-referrer')
     if (!image.getAttribute('alt')) image.setAttribute('alt', '帖子中的图片')
   }
@@ -117,17 +118,34 @@ function markdownBody(content) {
 
 /** Markdown 和附件标记统一处理；只有安全的格式标签可以进入 v-html。 */
 export function useMarkdown() {
+  // Each card reads text, attachments and HTML from the same source. Keep only
+  // that composable's latest result: no shared post cache or retained DOM nodes.
+  let lastSource
+  let lastContent
+  let lastRenderedHtml = null
+  function getContent(content) {
+    const source = asText(content)
+    if (source !== lastSource) {
+      lastContent = splitPostContent(source)
+      lastSource = source
+      lastRenderedHtml = null
+    }
+    return lastContent
+  }
+
   function getTextContent(content) {
-    const { text } = splitPostContent(content)
+    const { text } = getContent(content)
     return text.trim() ? text.trimEnd() : ''
   }
 
   function getPostImages(content) {
-    return splitPostContent(content).images.slice(0, 9)
+    return getContent(content).images.slice(0, 9)
   }
 
   function renderMarkdown(content) {
-    return markdownBody(getTextContent(content)).innerHTML
+    const text = getTextContent(content)
+    if (lastRenderedHtml === null) lastRenderedHtml = markdownBody(text).innerHTML
+    return lastRenderedHtml
   }
 
   function renderPlainText(content) {

@@ -12,6 +12,8 @@ import WallSelect from '../components/WallSelect.vue'
 import { useCookieConsent } from '../composables/useCookieConsent'
 import { SETTINGS_SECTIONS, buildSettingsCatalog, resolveSettingsSection, searchSettings } from '../components/settings/catalog'
 import api, { getApiErrorMessage, writeStorage } from '../api'
+import { performanceMode, isLiteMode, setPerformanceMode } from '../utils/performance'
+import { useVisiblePolling } from '../composables/useVisiblePolling'
 
 const router = useRouter()
 const route = useRoute()
@@ -46,7 +48,7 @@ const saveState = computed(() => busy.value ? 'saving' : errorMessage.value ? 'e
 const saveText = computed(() => saveState.value === 'saving' ? settingsStore.loading ? '正在同步…' : '正在保存…' : saveState.value === 'saved' ? '已保存到账号' : saveState.value === 'error' ? '未能保存' : '更改后自动保存')
 const unfindable = computed(() => userStore.user && ['allow_search_by_id', 'allow_search_by_username', 'allow_search_by_nickname', 'allow_search_by_real_name'].every(key => !privacyValue(key)))
 const visitStats = ref(null)
-let visitTimer = null
+let visitsAbort = null
 
 watch(() => [route.query.section, route.hash], () => { activeSection.value = resolveSettingsSection(route.query.section, route.hash) })
 watch(() => route.query.q, value => { search.value = typeof value === 'string' ? value.slice(0, 80) : '' })
@@ -74,6 +76,7 @@ function privacyValue(key) {
   return key === 'allow_search_by_real_name' ? userStore.user?.[key] === 1 : userStore.user?.[key] !== 0
 }
 function valueFor(item) {
+  if (item.source === 'device') return performanceMode.value
   if (item.source === 'privacy') return privacyValue(item.key)
   if (item.source === 'navigation') return Object.hasOwn(settingsStore.nav, item.key) ? settingsStore.nav[item.key] : settingsStore.tools[item.key]
   const value = settingsStore.prefs[item.key]
@@ -87,6 +90,12 @@ function disabledReason(item) {
 }
 async function saveSetting(item, value) {
   if (busy.value || disabledReason(item)) return
+  if (item.source === 'device') {
+    const saved = setPerformanceMode(value)
+    if (saved) toast.success('本机性能模式已更新')
+    else toast.warning('本次使用已生效，浏览器未允许保存；刷新后将恢复自动适配。')
+    return
+  }
   actionError.value = ''; accountError.value = ''
   retryOperation.value = () => saveSetting(item, value)
   if (item.source === 'privacy') {
@@ -182,9 +191,25 @@ function handleAction(item) {
   else if (item.key === 'export_account') exportAccount()
   else if (item.key === 'clear_session') confirmation.value = { kind: 'clear', title: '清除本机登录状态', message: '操作后会退出当前账号，需要重新登录。服务器中的偏好和账号数据保持不变。', button: '清除并退出' }
 }
-async function loadVisits() { try { visitStats.value = (await api.get('/stats/visits')).data } catch { visitStats.value = null } }
-onMounted(() => { if (!settingsStore.loaded) settingsStore.loadSettings(); loadVisits(); visitTimer = setInterval(loadVisits, 60000) })
-onUnmounted(() => { clearInterval(visitTimer); retryOperation.value = null })
+async function loadVisits() {
+  const controller = new AbortController()
+  visitsAbort = controller
+  const revision = userStore.sessionRevision
+  try {
+    const response = await api.get('/stats/visits', { signal: controller.signal })
+    if (visitsActive.value && revision === userStore.sessionRevision) visitStats.value = response.data
+  } catch {
+    if (!controller.signal.aborted && visitsActive.value && revision === userStore.sessionRevision) visitStats.value = null
+  } finally { if (visitsAbort === controller) visitsAbort = null }
+}
+const { isActive: visitsActive } = useVisiblePolling(loadVisits, {
+  interval: 60000,
+  enabled: () => userStore.isLoggedIn,
+  immediate: true,
+  onPause: () => visitsAbort?.abort(),
+})
+onMounted(() => { if (!settingsStore.loaded) settingsStore.loadSettings() })
+onUnmounted(() => { retryOperation.value = null })
 </script>
 
 <template>
@@ -218,12 +243,12 @@ onUnmounted(() => { clearInterval(visitTimer); retryOperation.value = null })
         <section v-for="group in visibleGroups" :key="group.id" class="settings-group glass" :aria-label="group.title">
           <header v-if="isSearching" class="result-group-header"><Icon :name="group.icon" :size="17" /><h3>{{ group.title }}</h3><span>{{ group.items.length }} 项</span></header>
           <p v-if="group.id === 'account' && unfindable" class="context-note" role="status">所有搜索方式都已关闭。其他同学无法主动搜索到你，你仍可以添加好友。</p>
-          <p v-if="group.id === 'appearance'" class="context-note">当前显示{{ resolvedTheme }}主题。外观更改会立即预览，保存失败时自动恢复。关闭毛玻璃或启用高对比度时，液态玻璃会自动降级为清晰的实色面板。</p>
+          <p v-if="group.id === 'appearance'" class="context-note">当前显示{{ resolvedTheme }}主题，本机使用{{ isLiteMode ? '流畅优先' : '完整效果' }}。流畅模式暂不加载壁纸，并减少卡片模糊和动效；切回完整效果即可恢复。账号外观更改会立即预览，保存失败时自动恢复。</p>
           <p v-if="group.id === 'notifications'" class="context-note">私信与树洞对话始终计入未读，避免遗漏直接发给你的消息。</p>
           <SettingControl v-for="item in group.items" :key="item.key" :setting="item" :value="valueFor(item)" :disabled="busy || !!disabledReason(item)" :disabled-reason="disabledReason(item)" :busy="actionBusy === item.key" @change="saveSetting(item, $event)" @action="handleAction(item)" />
           <form v-if="group.id === 'data' && showResetScope" class="reset-panel" @submit.prevent="askReset"><label for="reset-scope">选择恢复范围</label><div class="reset-controls"><WallSelect id="reset-scope" v-model="resetScope" :options="Object.entries(scopeLabels).map(([value, label]) => ({ value, label }))" :disabled="busy" /><button type="submit" class="btn btn-secondary" :disabled="busy">继续确认</button></div><p>账号隐私、个人资料和内容不会随偏好恢复而改变。</p></form>
         </section>
-        <footer class="settings-footer"><p>设置自动保存到当前账号，可在其他设备继续使用。</p><p v-if="visitStats">近 {{ visitStats.windowMinutes || 60 }} 分钟有 {{ visitStats.visitors }} 位访客访问校园墙。</p></footer>
+        <footer class="settings-footer"><p>账号偏好自动保存并同步；本机性能模式仅保存在当前浏览器。</p><p v-if="visitStats">近 {{ visitStats.windowMinutes || 60 }} 分钟有 {{ visitStats.visitors }} 位访客访问校园墙。</p></footer>
       </div>
     </div>
     <input ref="fileInput" type="file" accept=".json,application/json" class="sr-only" tabindex="-1" aria-label="选择校园墙偏好JSON文件" @change="readImport" />

@@ -20,6 +20,7 @@ export const SETTINGS_ITEMS = [
   binary('allow_search_by_real_name', 'account', '允许通过真实姓名搜索到我', '默认关闭。需要先在个人资料中填写真实姓名；搜索结果仍只展示昵称。', { source: 'privacy' }),
   binary('allow_discover', 'account', '出现在发现好友中', '关闭后，你的账号不会出现在发现好友推荐列表。', { source: 'privacy' }),
   choice('theme_mode', 'appearance', '主题模式', '跟随系统会根据设备的亮暗模式自动切换。', [['system', '跟随系统'], ['light', '亮色'], ['dark', '暗色']]),
+  { ...choice('performance_mode', 'appearance', '本机性能模式', '自动依据设备能力和省流量提示选择。流畅优先暂停背景壁纸、减轻模糊和动效；完整效果保留全部外观。仅在当前浏览器保存，不随账号同步。', [['auto', '自动适配'], ['lite', '流畅优先'], ['full', '完整效果']]), source: 'device' },
   { key: 'accent', section: 'appearance', label: '主题色', type: 'accent', description: '选择预设，或输入 HEX / 使用颜色拾取器自定义。自动生成适合亮暗模式的按钮、链接和焦点框颜色。' },
   binary('wallpaper_enabled', 'appearance', '显示背景壁纸', '开启背景壁纸，让磨砂玻璃透出柔和的风景。关闭后保留清爽的主题底色。'),
   choice('wallpaper_source', 'appearance', '壁纸来源', '必应每日更新风景，换壁纸可浏览近期图片；暂时无法获取时自动使用本地壁纸。', [['bing', '必应每日壁纸'], ['local', '本地随机壁纸']]),

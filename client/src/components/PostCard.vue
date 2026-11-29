@@ -216,7 +216,7 @@ async function doReportPost() {
         {{ postImages.length }} 张图片 · 点击加载
       </button>
       <button v-for="(img, i) in (showImages ? postImages : [])" :key="img" class="post-image-button" :aria-label="`放大查看第 ${i + 1} 张图片`" @click="openLightbox(i)">
-        <img :src="img" :alt="`帖子配图 ${i + 1}`" class="post-img" loading="lazy" referrerpolicy="no-referrer" />
+        <img :src="img" :alt="`帖子配图 ${i + 1}`" class="post-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
       </button>
     </div>
 
@@ -242,10 +242,11 @@ async function doReportPost() {
   </div>
 
   <!-- 图片灯箱 -->
-  <Lightbox ref="lightboxRef" :images="postImages" />
+  <Lightbox v-if="postImages.length" ref="lightboxRef" :images="postImages" />
 
   <!-- 删除确认 -->
   <ConfirmModal
+    v-if="showDeleteConfirm"
     :show="showDeleteConfirm"
     title="删除帖子"
     message="确定要删除这条帖子吗？"
@@ -258,6 +259,7 @@ async function doReportPost() {
 
   <!-- 举报弹窗 -->
   <ConfirmModal
+    v-if="showReportConfirm"
     :show="showReportConfirm"
     title="举报帖子"
     message="请填写举报原因："

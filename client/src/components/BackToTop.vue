@@ -1,24 +1,26 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
+import { observeWindowScroll } from '../composables/useScrollProgress'
 import Icon from './Icon.vue'
 
 const visible = ref(false)
 const threshold = 400
 
-function onScroll() {
-  visible.value = window.scrollY > threshold
+let stopScroll = null
+function startScroll() {
+  if (!stopScroll) stopScroll = observeWindowScroll(offset => { visible.value = offset > threshold })
 }
+function stopObservingScroll() { stopScroll?.(); stopScroll = null }
 
 function scrollToTop() {
   const reduceMotion = document.documentElement.dataset.reduceMotion === 'on' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   window.scrollTo({ top: 0, behavior: reduceMotion ? 'instant' : 'smooth' })
 }
 
-onMounted(() => {
-  onScroll()
-  window.addEventListener('scroll', onScroll, { passive: true })
-})
-onUnmounted(() => window.removeEventListener('scroll', onScroll))
+onMounted(startScroll)
+onActivated(startScroll)
+onDeactivated(stopObservingScroll)
+onBeforeUnmount(stopObservingScroll)
 </script>
 
 <template>

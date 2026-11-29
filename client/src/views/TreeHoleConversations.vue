@@ -1,12 +1,13 @@
 <script setup>
 import LoadingState from '../components/LoadingState.vue'
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import { useWallStore } from '../stores/wall'
 import api, { getSessionToken, getApiErrorMessage } from '../api'
 import { useSettingsStore } from '../stores/settings'
 import { useTimeAgo } from '../composables/useTimeAgo'
+import { useVisiblePolling } from '../composables/useVisiblePolling'
 import { createSocialScope, pollMilliseconds } from '../components/chat-social/socialState'
 import { useToast } from '../composables/useToast'
 import Icon from '../components/Icon.vue'
@@ -23,7 +24,6 @@ const scope = createSocialScope(() => ({ token: getSessionToken(), wallId: wallS
 let disposed = false
 let loadVersion = 0
 let latestRequest
-let refreshTimer
 const dense = computed(() => settingsStore.prefs.chat_density === 'compact')
 const showTimestamps = computed(() => settingsStore.prefs.chat_show_timestamps !== false)
 
@@ -40,7 +40,7 @@ const assigning = ref(new Set())
 const loadError = ref('')
 
 async function loadConversations(silent = false) {
-  if (disposed || silent && (selectMode.value || deleting.value || assigning.value.size)) return
+  if (disposed || !polling.isActive.value || silent && (loading.value || selectMode.value || deleting.value || assigning.value.size)) return
   latestRequest?.cancel()
   const request = scope.request()
   latestRequest = request
@@ -136,22 +136,18 @@ watch(activeTab, exitSelectMode)
 
 const visibleMine = computed(() => myConversations.value.filter(item => !search.value.trim() || (item.last_message || '').toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
 const visiblePending = computed(() => pendingConversations.value.filter(item => !search.value.trim() || (item.first_message || '').toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
-function stopPolling() { clearTimeout(refreshTimer); refreshTimer = null }
-function startPolling() {
-  stopPolling()
-  if (disposed || document.visibilityState === 'hidden') return
-  refreshTimer = setTimeout(async () => { await loadConversations(true); startPolling() }, pollMilliseconds(settingsStore.prefs.chat_poll_interval))
-}
+const polling = useVisiblePolling(() => loadConversations(!loading.value), {
+  interval: () => pollMilliseconds(settingsStore.prefs.chat_poll_interval),
+  enabled: () => userStore.isLoggedIn,
+  immediate: true,
+})
 function resetContext() {
-  scope.reset(); loadVersion++; stopPolling(); myConversations.value = []; pendingConversations.value = []
+  scope.reset(); loadVersion++; myConversations.value = []; pendingConversations.value = []
   deleting.value = false; assigning.value = new Set(); selectedIds.value = new Set(); selectMode.value = false; showDeleteConfirm.value = false; search.value = ''
-  loadConversations(); startPolling()
+  loading.value = true; polling.refresh()
 }
-function onVisibilityChange() { if (document.visibilityState === 'visible') { loadConversations(true); startPolling() } else stopPolling() }
 watch(() => [wallStore.currentWallId, userStore.sessionRevision, userStore.token], resetContext)
-watch(() => settingsStore.prefs.chat_poll_interval, startPolling)
-onMounted(() => { loadConversations(); startPolling(); document.addEventListener('visibilitychange', onVisibilityChange) })
-onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); document.removeEventListener('visibilitychange', onVisibilityChange) })
+onBeforeUnmount(() => { disposed = true; scope.dispose() })
 </script>
 
 <template>

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
-import { polygonLoaderPath } from '../utils/polygonLoader.js'
+import { INITIAL_LOADER_PATH, registerLoaderAnimation } from '../utils/loaderAnimation.js'
 
 defineProps({
   size: { type: Number, default: 28 },
@@ -9,55 +9,13 @@ defineProps({
 })
 
 const shape = ref(null)
-const initialPath = polygonLoaderPath(0)
-let frame = 0
-let startedAt = 0
-let active = false
-let motionPreference
-let preferenceObserver
+const initialPath = INITIAL_LOADER_PATH
+let animation
 
-function stop() {
-  cancelAnimationFrame(frame)
-  frame = 0
-}
-
-function tick(now) {
-  if (!active || !shape.value) return
-  shape.value.setAttribute('d', polygonLoaderPath(now - startedAt))
-  frame = requestAnimationFrame(tick)
-}
-
-function updateAnimation() {
-  stop()
-  if (!active) return
-  const reduceMotion = motionPreference?.matches || document.documentElement.dataset.reduceMotion === 'on'
-  if (reduceMotion) {
-    shape.value?.setAttribute('d', initialPath)
-    return
-  }
-  if (document.hidden) return
-  startedAt = performance.now()
-  frame = requestAnimationFrame(tick)
-}
-
-onMounted(() => {
-  active = true
-  motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
-  motionPreference.addEventListener('change', updateAnimation)
-  preferenceObserver = new MutationObserver(updateAnimation)
-  preferenceObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-reduce-motion'] })
-  document.addEventListener('visibilitychange', updateAnimation)
-  updateAnimation()
-})
-onActivated(() => { active = true; updateAnimation() })
-onDeactivated(() => { active = false; stop() })
-onBeforeUnmount(() => {
-  active = false
-  stop()
-  motionPreference?.removeEventListener('change', updateAnimation)
-  preferenceObserver?.disconnect()
-  document.removeEventListener('visibilitychange', updateAnimation)
-})
+onMounted(() => { animation = registerLoaderAnimation(shape.value) })
+onActivated(() => { animation?.setActive(true) })
+onDeactivated(() => { animation?.setActive(false) })
+onBeforeUnmount(() => { animation?.dispose() })
 </script>
 
 <template>

@@ -1,6 +1,7 @@
 <script setup>
 import LoadingState from '../components/LoadingState.vue'
-import { ref, watch, onMounted, onBeforeUnmount, computed } from 'vue'
+import { ref, watch, onBeforeUnmount, computed } from 'vue'
+import { useVisiblePolling } from '../composables/useVisiblePolling'
 import { useRouter } from 'vue-router'
 import api from '../api'
 import { useWallStore } from '../stores/wall'
@@ -10,7 +11,7 @@ const router = useRouter()
 const wallStore = useWallStore()
 const loadError = ref('')
 const now = ref(Date.now())
-let clock = null
+let loadController = null
 let loadVersion = 0
 let disposed = false
 
@@ -21,12 +22,17 @@ const total = ref(0)
 const limit = 20
 
 async function loadVotes(p = 1) {
+  if (!polling.isActive.value) return
   const version = ++loadVersion
+  loadController?.abort()
+  const controller = new AbortController()
+  loadController = controller
   loading.value = true
   loadError.value = ''
   try {
-    const res = await api.get(`/votes?page=${p}&limit=${limit}`)
+    const res = await api.get(`/votes?page=${p}&limit=${limit}`, { signal: controller.signal })
     if (disposed || version !== loadVersion) return
+    now.value = Date.now()
     votes.value = res.data.votes
     total.value = res.data.total
     page.value = p
@@ -57,9 +63,22 @@ const truncateText = (text, len = 50) => {
   return text.length > len ? text.substring(0, len) + '...' : text
 }
 
-watch(() => wallStore.currentWallId, () => { votes.value = []; loadVotes() })
-onMounted(() => { loadVotes(); clock = setInterval(() => { now.value = Date.now() }, 1000) })
-onBeforeUnmount(() => { disposed = true; loadVersion++; clearInterval(clock) })
+// This list only displays ended/active badges, so wake at the next deadline
+// instead of re-rendering all cards every second.
+const expiryDelay = computed(() => {
+  const deadlines = votes.value.map(vote => new Date(vote.end_at).getTime()).filter(time => Number.isFinite(time) && time > now.value)
+  return deadlines.length ? Math.max(1, Math.min(...deadlines) - now.value) : 0
+})
+const polling = useVisiblePolling(async () => {
+  now.value = Date.now()
+  if (loading.value) await loadVotes(page.value)
+}, {
+  interval: expiryDelay,
+  immediate: true,
+  onPause: () => { loadVersion++; loadController?.abort() },
+})
+watch(() => wallStore.currentWallId, () => { votes.value = []; loading.value = true; loadVotes() })
+onBeforeUnmount(() => { disposed = true; loadVersion++; loadController?.abort() })
 </script>
 
 <template>

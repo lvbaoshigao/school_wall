@@ -489,6 +489,37 @@ html[data-app-layout='conversation'] .back-to-top { display: none; }
 }
 .navbar { --text-muted: var(--text-secondary); }
 
+/* 流畅模式只降低绘制成本；不改账号偏好，导航与通知保留轻量玻璃层。 */
+:where(html[data-performance='lite']) :is(body, body.light-theme) {
+  --surface-card: var(--surface-card-solid);
+  --surface-panel: var(--surface-raised);
+  --surface-nav: color-mix(in srgb, var(--surface-nav-solid) 90%, transparent);
+  --glass-filter: none;
+  --glass-mobile-filter: none;
+  --glass-strong-filter: blur(8px) saturate(120%);
+  --glass-mobile-strong-filter: blur(8px) saturate(120%);
+  --nav-glass-filter: blur(8px) saturate(120%);
+  --glass-reflection: none;
+  --glass-rim-opacity: 0.5;
+  --glass-card-shadow: var(--shadow-sm);
+  --glass-panel-shadow: var(--shadow-md);
+  --glass-card-hover-shadow: var(--shadow-sm);
+  --glass-card-highlight: inset 0 1px 0 var(--border);
+  --navbar-shell-shadow: var(--shadow-sm);
+  --navbar-shell-sheen: transparent;
+}
+html[data-performance='lite'] { scroll-behavior: auto; }
+html[data-performance='lite'] :is(.stagger-item, .post-card, .comment-item, .empty-state) {
+  animation: none !important;
+  opacity: 1;
+  transform: none;
+}
+html[data-performance='lite'] :is(.glass, .glass-strong, .btn, .action-btn) {
+  transition-property: background-color, border-color, color, opacity;
+  transition-duration: var(--motion-fast);
+}
+html[data-performance='lite'] .post-card:hover { transform: none; box-shadow: var(--shadow-sm); }
+
 /* 可读性优先于液态玻璃；在 body 层覆盖，亮色主题也能可靠降级。 */
 html[data-blur='off'] body,
 html[data-high-contrast='on'] body {
@@ -519,7 +550,7 @@ html[data-high-contrast='on'] body {
 
 /* 浏览器和系统能力降级与用户关闭模糊保持一致。 */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  body, body.light-theme {
+  :root body, :root body.light-theme {
     --surface-card: var(--surface-card-solid);
     --surface-panel: var(--surface-raised);
     --surface-nav: var(--surface-nav-solid);
@@ -540,7 +571,7 @@ html[data-high-contrast='on'] body {
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  body, body.light-theme {
+  :root body, :root body.light-theme {
     --surface-card: var(--surface-card-solid);
     --surface-panel: var(--surface-raised);
     --surface-nav: var(--surface-nav-solid);
