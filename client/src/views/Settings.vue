@@ -189,12 +189,12 @@ onUnmounted(() => { clearInterval(visitTimer); retryOperation.value = null })
 
 <template>
   <div class="settings-center">
-    <header ref="pageTop" class="settings-masthead" tabindex="-1">
+    <header ref="pageTop" class="settings-masthead glass" tabindex="-1">
       <div><p class="settings-eyebrow">你的校园，按你的习惯</p><h1>设置中心</h1><p class="settings-intro">管理隐私与日常偏好，让校园墙用起来更顺手。</p></div>
       <span class="save-indicator" :class="saveState" role="status" aria-live="polite" aria-atomic="true"><Icon :name="saveState === 'saved' ? 'check-circle' : saveState === 'error' ? 'alert-circle' : 'settings'" :size="16" />{{ saveText }}</span>
     </header>
 
-    <div class="settings-search" role="search" aria-label="搜索设置">
+    <div class="settings-search glass" role="search" aria-label="搜索设置">
       <Icon name="search" :size="20" />
       <label for="settings-search" class="sr-only">搜索设置</label>
       <input id="settings-search" ref="searchInput" v-model="search" type="search" maxlength="80" placeholder="搜索设置，例如：隐私、消息、文字大小" autocomplete="off" aria-controls="settings-results" @keydown.esc="clearSearch" />
@@ -203,7 +203,7 @@ onUnmounted(() => { clearInterval(visitTimer); retryOperation.value = null })
     </div>
 
     <div class="settings-layout">
-      <nav class="category-navigation" aria-label="设置分类">
+      <nav class="category-navigation glass" aria-label="设置分类">
         <p class="category-caption">设置分类</p>
         <label for="settings-category" class="sr-only">选择设置分类</label>
         <WallSelect id="settings-category" class="mobile-category" :model-value="activeSection" :options="SETTINGS_SECTIONS.map(section => ({ value: section.id, label: section.title + (isSearching ? ' · ' + sectionCount(section.id) : '') }))" @change="chooseSection" />
@@ -252,7 +252,6 @@ h1 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.45rem); line-height: 1.25; font-
 .search-clear, .back-top, .category-button { transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); }
 .search-clear:active, .back-top:active { background: var(--bg-input-focus); }
 .search-count { flex-shrink: 0; font-size: .77rem; font-variant-numeric: tabular-nums; border-left: 1px solid var(--border-strong); padding-left: .8rem; }
-.settings-masthead, .settings-search, .category-navigation { background-color: var(--surface-card); }
 .settings-masthead { padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .category-navigation { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .settings-layout { display: grid; grid-template-columns: 11.7rem minmax(0, 1fr); gap: 1.8rem; align-items: start; }

@@ -328,6 +328,9 @@ body.light-theme {
 :where(html:not([data-liquid-glass='off'])) body {
   --surface-card: rgba(18, 24, 34, 0.62);
   --surface-panel: rgba(24, 30, 40, 0.76);
+  --surface-nav: rgba(18, 24, 34, 0.58);
+  --nav-glass-filter: blur(30px) saturate(165%);
+  --navbar-shell-shadow: 0 10px 32px rgba(4, 9, 18, 0.24), 0 2px 6px rgba(4, 9, 18, 0.12);
   --glass-filter: blur(26px) saturate(160%);
   --glass-strong-filter: blur(34px) saturate(165%);
   --glass-mobile-filter: blur(16px) saturate(145%);
@@ -343,6 +346,8 @@ body.light-theme {
 :where(html:not([data-liquid-glass='off'])) body.light-theme {
   --surface-card: rgba(255, 255, 255, 0.6);
   --surface-panel: rgba(255, 255, 255, 0.76);
+  --surface-nav: rgba(255, 255, 255, 0.6);
+  --navbar-shell-shadow: 0 10px 30px rgba(25, 38, 58, 0.12), 0 2px 6px rgba(25, 38, 58, 0.06);
   --glass-edge: rgba(255, 255, 255, 0.95);
   --glass-sheen: rgba(255, 255, 255, 0.42);
   --glass-glow: rgba(255, 255, 255, 0.14);
@@ -471,12 +476,16 @@ html[data-app-layout='conversation'] .back-to-top { display: none; }
   }
 }
 
-/* 标题、搜索和设置侧栏复用同一表面，不增加嵌套模糊层。 */
-.home-topbar, .settings-masthead, .settings-search, .category-navigation {
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  background-image: linear-gradient(145deg, var(--glass-sheen), transparent 52%);
-  box-shadow: var(--glass-highlight);
+/* 标题只在文字周围形成紧凑表面；外层排列容器保持透明，避免整行模糊色带。 */
+.page-title-surface.glass {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px var(--space-4);
+  border-radius: var(--radius-pill);
+  overflow-wrap: anywhere;
 }
 .navbar { --text-muted: var(--text-secondary); }
 

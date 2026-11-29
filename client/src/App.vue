@@ -346,8 +346,8 @@ onBeforeUnmount(() => {
              放在 keep-alive 内部的组件一旦 key 变化就会被视为不同组件而强制重建，
              用 fullPath 会让带 query / 参数的同一页面（如 /post/1 -> /post/2）也重建，
              更致命的是 Home 等页面每次路径变化都重建，keep-alive 等于完全失效。 -->
-        <!-- 认证成功会更新身份与校园墙；认证页保持原实例，让加载过渡持续到导航完成。 -->
-        <component v-if="route.meta.guest" :is="Component" :key="route.name || route.path" />
+        <!-- 认证与集中管理页独立于当前校园墙，避免身份初始化或跨墙刷新时销毁操作状态。 -->
+        <component v-if="route.meta.guest || route.meta.independentWallScope" :is="Component" :key="route.name || route.path" />
         <keep-alive v-else :key="cacheScope" :include="['Home', 'Votes', 'Chat', 'Inbox']" :max="5">
           <component :is="Component" :key="route.name || route.path" />
         </keep-alive>

@@ -19,6 +19,7 @@ export const useWallStore = defineStore('wall', () => {
   // 新 Admin 实例恢复提示与焦点；绝不写入 localStorage。
   const lastWallDeletion = ref(null)
   let pendingRequest = null
+  let preservePendingSelection = false
   let loadVersion = 0
   const currentWall = computed(() => myWalls.value.find(w => w.id === currentWallId.value && (!w.member_status || w.member_status === 'active')) || null)
   const currentWallRole = computed(() => currentWall.value?.wall_role || null)
@@ -26,9 +27,13 @@ export const useWallStore = defineStore('wall', () => {
 
   function canHere(perm) { return useUserStore().canInWall(perm, currentWallId.value) }
 
-  async function fetchMyWalls() {
+  async function fetchMyWalls({ preserveSelection = false } = {}) {
     if (!getSessionToken()) return myWalls.value
-    if (pendingRequest) return pendingRequest
+    if (pendingRequest) {
+      preservePendingSelection ||= preserveSelection
+      return pendingRequest
+    }
+    preservePendingSelection = preserveSelection
     const requestedVersion = loadVersion
     const request = (async () => {
       loadError.value = ''
@@ -38,7 +43,7 @@ export const useWallStore = defineStore('wall', () => {
         if (!Array.isArray(res.data)) throw new Error('校园墙列表格式无效')
         myWalls.value = res.data.filter(w => wallId(w.id)).map(w => ({ ...w, id: wallId(w.id) }))
         loaded.value = true
-        if (!currentWall.value) setCurrentWall(myWalls.value.find(w => !w.member_status || w.member_status === 'active')?.id ?? null)
+        if (!preservePendingSelection && !currentWall.value) setCurrentWall(myWalls.value.find(w => !w.member_status || w.member_status === 'active')?.id ?? null)
       } catch (error) {
         if (requestedVersion === loadVersion) loadError.value = getApiErrorMessage(error, '校园墙加载失败，请重试')
         // 短暂网络故障不抹掉已加载的墙，也不把失败记成成功。
@@ -46,7 +51,9 @@ export const useWallStore = defineStore('wall', () => {
       return myWalls.value
     })()
     pendingRequest = request
-    try { return await request } finally { if (pendingRequest === request) pendingRequest = null }
+    try { return await request } finally {
+      if (pendingRequest === request) { pendingRequest = null; preservePendingSelection = false }
+    }
   }
 
   function setCurrentWall(value) {

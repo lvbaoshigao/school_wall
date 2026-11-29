@@ -65,7 +65,7 @@ onBeforeUnmount(() => { disposed = true; loadVersion++; clearInterval(clock) })
 <template>
   <div class="votes-page">
     <div class="page-header">
-      <h2>投票中心</h2>
+      <h2 class="glass page-title-surface">投票中心</h2>
       <button class="btn btn-primary btn-sm" @click="router.push('/vote/create')">+ 发起投票</button>
     </div>
 
@@ -130,6 +130,8 @@ onBeforeUnmount(() => { disposed = true; loadVersion++; clearInterval(clock) })
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
   margin-bottom: 20px;
 }
 

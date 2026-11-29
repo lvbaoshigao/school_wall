@@ -21,6 +21,7 @@ const routes = [
   { path: '/login', name: 'Login', component: () => import('../views/Login.vue'), meta: { guest: true } },
   { path: '/register', name: 'Register', component: () => import('../views/Register.vue'), meta: { guest: true } },
   { path: '/walls', name: 'WallSelect', component: () => import('../views/WallSelect.vue'), meta: { auth: true } },
+  { path: '/walls/manage', name: 'WallManagement', component: () => import('../views/WallManagement.vue'), meta: { auth: true, independentWallScope: true } },
   { path: '/profile', name: 'Profile', component: () => import('../views/Profile.vue'), meta: { auth: true } },
   { path: '/bookmarks', name: 'Bookmarks', component: () => import('../views/Bookmarks.vue'), meta: { auth: true } },
   { path: '/settings', name: 'Settings', component: () => import('../views/Settings.vue'), meta: { auth: true } },

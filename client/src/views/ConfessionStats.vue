@@ -191,7 +191,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="statistics-page">
-    <header class="statistics-header"><div><h2>统计信息</h2><p class="text-muted">账号综合概览与当前校园墙中的表白统计。</p></div><RouterLink class="btn btn-secondary btn-sm" to="/inbox"><Icon name="inbox" :size="15" />收件箱</RouterLink></header>
+    <header class="statistics-header"><div><h2 class="glass page-title-surface">统计信息</h2><p class="text-muted">账号综合概览与当前校园墙中的表白统计。</p></div><RouterLink class="btn btn-secondary btn-sm" to="/inbox"><Icon name="inbox" :size="15" />收件箱</RouterLink></header>
 
     <section class="overview-section" aria-labelledby="overview-title">
       <div class="section-heading"><div><h3 id="overview-title">账号概览</h3><p class="text-muted">以下信息为你的账号全局汇总，不随当前校园墙切换。</p></div><span class="account-id glass">账号 ID：{{ accountId }}</span></div>

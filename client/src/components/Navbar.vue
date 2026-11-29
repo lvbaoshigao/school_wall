@@ -58,6 +58,8 @@ const primaryKeys = new Set(['home', 'publish', 'chat', 'inbox'])
 const primaryNav = computed(() => settingsStore.visibleNav.filter(item => primaryKeys.has(item.key)))
 const secondaryNav = computed(() => settingsStore.visibleNav.filter(item => !primaryKeys.has(item.key) && item.type !== 'search'))
 const moreActive = computed(() => secondaryNav.value.some(item => isActive(item)))
+const canManageWalls = computed(() => userStore.can('global.moderate') || myWalls.value.some(wall =>
+  wall.can_manage_wall || userStore.canInWall('wall.edit', wall.id) || userStore.canInWall('wall.stats.view', wall.id)))
 function disableLeavingPanel(element) { element.setAttribute('inert', '') }
 // 树洞入口按「在当前墙是否拥有树洞权限」显示。
 // 重构前这里还带了 || isGlobalAdmin，但服务端从来只认 wall_members.wall_role ——
@@ -311,7 +313,7 @@ function renderAnnouncement(announcement) {
 
 <template>
   <nav ref="navRef" class="navbar" :class="{ 'menu-open': showMobileMenu }" aria-label="主导航" @keydown="onNavKeydown" @focusout="onNavFocusout">
-    <div class="nav-inner">
+    <div class="nav-inner glass-strong">
       <!-- 左：已登录显示墙切换器（取代原 logo），未登录显示 logo -->
       <div class="nav-left">
         <button v-if="mobileBack" class="nav-btn nav-icon-btn nav-back mobile-only" :aria-label="mobileBack.label" :title="mobileBack.label" @click="go(mobileBack.path)"><Icon name="chevron-left" :size="20" /></button>
@@ -320,10 +322,10 @@ function renderAnnouncement(announcement) {
                   :aria-label="(currentWall?.name || '选择校园墙') + '，切换校园墙'">
             <Icon name="school" :size="15" />
             <span class="wall-name">{{ currentWall?.name || '选择校园墙' }}</span>
-            <Icon name="chevron-down" :size="14" />
+            <Icon class="wall-caret" name="chevron-down" :size="14" />
           </button>
           <Transition name="nav-scale" @before-leave="disableLeavingPanel">
-          <div v-if="showWallMenu" id="nav-wall-menu" class="dropdown wall-dropdown">
+          <div v-if="showWallMenu" id="nav-wall-menu" class="dropdown glass-strong wall-dropdown">
             <div class="dropdown-header"><strong>我的校园墙</strong></div>
             <div class="dropdown-divider"></div>
             <button v-for="w in myWalls" :key="w.id" class="dropdown-item wall-item"
@@ -333,6 +335,7 @@ function renderAnnouncement(announcement) {
             </button>
             <div v-if="myWalls.length === 0" class="dropdown-item text-muted">暂未加入任何墙</div>
             <div class="dropdown-divider"></div>
+            <button v-if="canManageWalls" class="dropdown-item" @click="go('/walls/manage')">集中管理校园墙</button>
             <button class="dropdown-item" @click="go('/walls')">加入 / 申请建墙</button>
           </div>
           </Transition>
@@ -378,7 +381,7 @@ function renderAnnouncement(announcement) {
             />
           </div>
           <Transition name="nav-scale" @before-leave="disableLeavingPanel">
-          <div v-if="showSearchMenu" id="nav-search-panel" class="dropdown search-dropdown" @mousedown.prevent>
+          <div v-if="showSearchMenu" id="nav-search-panel" class="dropdown glass-strong search-dropdown" @mousedown.prevent>
             <div id="nav-search-help" class="search-dropdown-tip text-muted">搜索帖子内容，或输入追踪码 RPT-XXXX 查询举报进度</div>
             <div class="dropdown-divider"></div>
             <button class="dropdown-item" @click="goSearch">搜索「{{ searchQuery || '…' }}」</button>
@@ -398,7 +401,7 @@ function renderAnnouncement(announcement) {
                   <span class="nav-label">{{ item.label }}</span><Icon name="chevron-down" :size="14" />
                 </button>
                 <Transition name="nav-scale" @before-leave="disableLeavingPanel">
-                  <div v-if="openDropdown === item.key" :id="'nav-menu-' + item.key" class="dropdown" @click="openDropdown = ''">
+                  <div v-if="openDropdown === item.key" :id="'nav-menu-' + item.key" class="dropdown glass-strong" @click="openDropdown = ''">
                     <button v-for="child in item.children" :key="child.path" class="dropdown-item" @click="go(child.path)">{{ child.label }}</button>
                   </div>
                 </Transition>
@@ -413,7 +416,7 @@ function renderAnnouncement(announcement) {
             <div v-if="secondaryNav.length" class="dropdown-wrapper nav-more-wrapper">
               <button class="nav-btn" :class="{ 'nav-active': moreActive || openDropdown === 'more' }" aria-controls="nav-more-menu" :aria-expanded="openDropdown === 'more'" @click="toggleDropdown('more')"><span class="nav-label">更多</span><Icon name="chevron-down" :size="14" /></button>
               <Transition name="nav-scale" @before-leave="disableLeavingPanel">
-                <div v-if="openDropdown === 'more'" id="nav-more-menu" class="dropdown more-dropdown">
+                <div v-if="openDropdown === 'more'" id="nav-more-menu" class="dropdown glass-strong more-dropdown">
                   <template v-for="item in secondaryNav" :key="item.key">
                     <template v-if="item.type === 'dropdown'">
                       <div class="dropdown-section-label">{{ item.label }}</div>
@@ -428,7 +431,7 @@ function renderAnnouncement(announcement) {
           <div class="dropdown-wrapper nav-account-wrapper">
             <button class="avatar-btn" aria-label="账号菜单" :aria-expanded="showMenu" aria-controls="nav-account-menu" @click="toggleNavMenu('account')"><AvatarIcon :src="userAvatar" :name="userName" size="md" /></button>
             <Transition name="nav-scale" @before-leave="disableLeavingPanel">
-              <div v-if="showMenu" id="nav-account-menu" class="dropdown account-dropdown" @click="showMenu = false">
+              <div v-if="showMenu" id="nav-account-menu" class="dropdown glass-strong account-dropdown" @click="showMenu = false">
                 <div class="dropdown-header"><strong>{{ userName }}</strong><span class="text-muted">@{{ user?.username }}</span></div>
                 <div class="dropdown-divider"></div>
                 <button class="dropdown-item" @click="go('/profile')">个人主页</button>
@@ -459,7 +462,7 @@ function renderAnnouncement(announcement) {
 
     <!-- 移动端菜单面板 -->
     <Transition name="nav-scale" @before-leave="disableLeavingPanel">
-      <div v-if="showMobileMenu" id="nav-mobile-panel" class="mobile-menu" role="group" aria-label="移动端导航">
+      <div v-if="showMobileMenu" id="nav-mobile-panel" class="mobile-menu glass-strong" role="group" aria-label="移动端导航">
         <template v-if="isLoggedIn">
           <div class="mobile-user-info">
             <AvatarIcon :src="userAvatar" :name="userName" size="lg" />
@@ -479,6 +482,7 @@ function renderAnnouncement(announcement) {
             {{ w.name }}
             <Icon v-if="w.id === wallStore.currentWallId" class="check" name="check" :size="15" label="当前校园墙" />
           </button>
+          <button v-if="canManageWalls" class="mobile-item" @click="go('/walls/manage')">集中管理校园墙</button>
           <button class="mobile-item" @click="go('/walls')">加入 / 申请建墙</button>
           <button class="mobile-item" @click="openAnnouncements">公告<span v-if="unreadAnnouncement > 0" class="unread-badge">{{ unreadAnnouncement > 99 ? '99+' : unreadAnnouncement }} 条未读</span></button>
           <button class="mobile-item" @click="go('/profile')">个人主页</button>
@@ -611,18 +615,11 @@ function renderAnnouncement(announcement) {
   border: 1px solid color-mix(in srgb, var(--border-strong) 72%, transparent);
   border-radius: calc(var(--nav-morph) * var(--nav-current-height));
   background: var(--surface-nav);
+  background-image: var(--glass-reflection);
+  background-clip: padding-box;
   -webkit-backdrop-filter: var(--nav-glass-filter);
   backdrop-filter: var(--nav-glass-filter);
-  box-shadow: var(--navbar-shell-shadow), inset 0 1px 0 var(--navbar-shell-highlight);
-}
-.nav-inner::before {
-  content: '';
-  position: absolute;
-  z-index: 0;
-  inset: 1px;
-  border-radius: inherit;
-  background: linear-gradient(180deg, var(--navbar-shell-sheen), transparent 58%);
-  pointer-events: none;
+  box-shadow: var(--navbar-shell-shadow), var(--glass-card-highlight);
 }
 .nav-inner > * { position: relative; z-index: 1; min-width: 0; }
 
@@ -799,11 +796,12 @@ function renderAnnouncement(announcement) {
   padding: 6px;
   z-index: 1001;
   background: var(--surface-panel);
+  background-image: var(--glass-reflection);
   -webkit-backdrop-filter: var(--glass-strong-filter);
   backdrop-filter: var(--glass-strong-filter);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--glass-panel-shadow), var(--glass-card-highlight);
   transform-origin: top right;
 }
 
@@ -885,6 +883,7 @@ function renderAnnouncement(announcement) {
   left: max(8px, var(--safe-area-left));
   right: max(8px, var(--safe-area-right));
   background: var(--surface-panel);
+  background-image: var(--glass-reflection);
   -webkit-backdrop-filter: var(--glass-strong-filter);
   backdrop-filter: var(--glass-strong-filter);
   padding: 12px;
@@ -897,7 +896,7 @@ function renderAnnouncement(announcement) {
   border: 1px solid var(--border-strong);
   border-radius: 24px;
   pointer-events: auto;
-  box-shadow: var(--navbar-shell-shadow);
+  box-shadow: var(--glass-panel-shadow), var(--glass-card-highlight);
 }
 
 .mobile-user-info {
@@ -938,15 +937,16 @@ function renderAnnouncement(announcement) {
   align-items: center;
   gap: 5px;
   min-height: 44px;
-  background: color-mix(in srgb, var(--accent-1) 18%, transparent);
-  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--glass-highlight);
   color: var(--text-primary);
   font-size: var(--font-sm);
   cursor: pointer;
   padding: 0 10px;
   border-radius: var(--radius-pill);
   max-width: 160px;
-  transition: background 0.25s var(--ease);
+  transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease);
 }
 .wall-btn .wall-name {
   min-width: 0;
@@ -954,7 +954,11 @@ function renderAnnouncement(announcement) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wall-btn:hover { background: color-mix(in srgb, var(--accent-1) 35%, transparent); }
+.wall-btn:hover { background: var(--bg-input-focus); border-color: var(--border-strong); }
+.wall-btn[aria-expanded='true'] { background: var(--accent-soft); border-color: var(--accent-line); }
+.wall-btn:focus-visible { border-color: transparent; box-shadow: none; outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.wall-caret { transition: transform var(--motion-fast) var(--ease); }
+.wall-btn[aria-expanded='true'] .wall-caret { transform: rotate(180deg); }
 .wall-dropdown { left: 0; right: auto; min-width: 200px; }
 .wall-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wall-item.active { background: transparent; color: var(--text-link); font-weight: 600; }

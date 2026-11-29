@@ -28,6 +28,9 @@ const applyDesc = ref('')
 const applyLoading = ref(false)
 
 const myWalls = computed(() => wallStore.myWalls)
+const canManageWalls = computed(() => userStore.can('global.moderate') || myWalls.value.some(wall =>
+  (!wall.member_status || wall.member_status === 'active') && (wall.can_manage_wall === true ||
+    userStore.canInWall('wall.edit', wall.id) || userStore.canInWall('wall.stats.view', wall.id))))
 
 async function loadDiscover() {
   const version = ++discoverVersion
@@ -101,7 +104,10 @@ onMounted(async () => {
 <template>
   <div class="wall-select">
     <div class="glass-strong header-card">
-      <h2>我的校园墙</h2>
+      <div class="header-heading">
+        <h2>我的校园墙</h2>
+        <RouterLink v-if="canManageWalls" to="/walls/manage" class="btn btn-secondary btn-sm">集中管理</RouterLink>
+      </div>
       <p class="text-muted">每个校园墙相互独立、信息互不串通。你可以加入多个校园墙并随时切换。</p>
     </div>
 
@@ -182,7 +188,8 @@ onMounted(async () => {
 <style scoped>
 .wall-select { max-width: 720px; margin: 0 auto; padding: 16px; }
 .header-card { padding: 24px; margin-bottom: 16px; }
-.header-card h2 { margin-bottom: 6px; }
+.header-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
+.header-heading h2 { margin: 0; }
 .tabs { display: flex; gap: 4px; padding: 6px; border-radius: var(--radius-md); margin-bottom: 16px; }
 .tabs button {
   flex: 1; background: none; border: none; color: var(--text-secondary);

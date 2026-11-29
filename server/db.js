@@ -277,11 +277,19 @@ async function initializeDB({ deferInitialSave = false } = {}) {
       max_uses INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
       remaining_uses INTEGER CHECK (remaining_uses IS NULL OR remaining_uses >= 0),
       use_count INTEGER NOT NULL DEFAULT 0,
+      statistics_complete INTEGER NOT NULL DEFAULT 1 CHECK (statistics_complete IN (0,1)),
       active INTEGER NOT NULL DEFAULT 1,
       invalidated_at TEXT,
       invalidated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
       created_at TEXT NOT NULL,
       CHECK ((max_uses IS NULL AND remaining_uses IS NULL) OR (max_uses IS NOT NULL AND remaining_uses IS NOT NULL AND remaining_uses <= max_uses))
+    );
+    -- 每次成功使用邀请码保留一条事件；退出重加不重复计算 distinct 人数。
+    CREATE TABLE IF NOT EXISTS wall_invite_redemptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      invite_id INTEGER NOT NULL REFERENCES wall_invites(id) ON DELETE CASCADE,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      redeemed_at TEXT NOT NULL
     );
     -- 封禁审计日志（全局与墙内共用）
     CREATE TABLE IF NOT EXISTS ban_logs (
@@ -655,6 +663,16 @@ async function initializeDB({ deferInitialSave = false } = {}) {
   } catch (e) {
     console.warn('[DB] 迁移过程中出现少量跳过项（可忽略）: ' + e.message);
   }
+
+  // Historical use_count records do not identify the users who redeemed codes.
+  // Mark only never-used legacy codes complete; new codes default to complete.
+  // Keep this required migration outside the best-effort legacy-column block.
+  const inviteColumns = wrapper.prepare('PRAGMA table_info(wall_invites)').all();
+  if (!inviteColumns.some(column => column.name === 'statistics_complete')) {
+    wrapper.exec('ALTER TABLE wall_invites ADD COLUMN statistics_complete INTEGER NOT NULL DEFAULT 1 CHECK (statistics_complete IN (0,1))');
+    wrapper.exec('UPDATE wall_invites SET statistics_complete=CASE WHEN use_count=0 THEN 1 ELSE 0 END');
+  }
+  wrapper.exec('CREATE INDEX IF NOT EXISTS idx_wall_invite_redemptions_invite_user ON wall_invite_redemptions(invite_id,user_id)');
 
   require('./lib/confessions').migrateConfessions(wrapper);
 

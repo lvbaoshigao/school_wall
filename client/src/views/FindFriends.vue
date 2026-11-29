@@ -95,7 +95,7 @@ onMounted(() => {
         <Icon name="chevron-left" :size="18" />
         返回聊天
       </button>
-      <h2>{{ mode === 'discover' ? '发现好友' : '搜索好友' }}</h2>
+      <h2 class="glass page-title-surface">{{ mode === 'discover' ? '发现好友' : '搜索好友' }}</h2>
     </div>
 
     <div class="mode-tabs glass" role="tablist">
@@ -195,7 +195,7 @@ onMounted(() => {
 <style scoped>
 .find-page { animation: fadeIn 0.4s ease; }
 
-.page-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.page-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-4); }
 .page-head h2 { font-size: 1.375rem; }
 
 .back-btn {

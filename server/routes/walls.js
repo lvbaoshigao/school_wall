@@ -4,44 +4,15 @@ const { authRequired, requirePerm, wallPathContext, settleWallBan } = require('.
 const { parseDuration, banUntilFrom, formatUntil, logBan, banNotice, unbanNotice } = require('../lib/ban');
 const { verifyPassword, isPasswordInput } = require('../lib/password');
 const { deletionPlan, deleteWallData } = require('../lib/wallDeletion');
-const { canIssueWallInvitation } = require('../lib/wallInvitations');
+const {
+  WALL_VISIBILITIES, INVITE_PERMISSIONS, wallMembership, wallPermissions,
+  inviteStatistics, listManagedWalls, batchUpdateWalls,
+} = require('../lib/wallManagement');
 
 const router = express.Router();
 
 const MAX_WALL_ADMINS = 5;
-const WALL_VISIBILITIES = ['public', 'searchable', 'invite_only', 'hidden'];
-const INVITE_PERMISSIONS = ['owner', 'all_members', 'managers'];
 const INVITE_EXPIRIES = ['8h', '24h', '7d', '14d', '1m', '6m', '1y', 'permanent'];
-
-function wallMembership(req, wallId) {
-  return req.db.prepare('SELECT wall_role, status, wall_ban_until, wall_ban_reason FROM wall_members WHERE wall_id=? AND user_id=?')
-    .get(wallId, req.user.id);
-}
-
-function canManageWallSettings(req, wall, membership) {
-  if (req.can('wall.edit', wall.id)) return true;
-  // Wall admins gain settings access without bypassing explicit permission denials.
-  if (membership?.status !== 'active' || membership.wall_role !== 'admin') return false;
-  const override = req.db.prepare("SELECT effect FROM user_permissions WHERE user_id=? AND perm='wall.edit' AND wall_id IN (0,?) ORDER BY wall_id DESC LIMIT 1")
-    .get(req.user.id, wall.id);
-  return override?.effect !== 'deny';
-}
-
-function wallPermissions(req, wall, membership = wallMembership(req, wall.id)) {
-  const activeMember = membership?.status === 'active';
-  const isOwner = activeMember && wall.owner_id === req.user.id;
-  const designated = activeMember && !!req.db.prepare('SELECT user_id FROM wall_invite_managers WHERE wall_id=? AND user_id=?')
-    .get(wall.id, req.user.id);
-  const canManageSettings = canManageWallSettings(req, wall, membership);
-  const canManagePolicy = isOwner || designated;
-  return {
-    is_owner: !!isOwner,
-    can_manage_settings: canManageSettings,
-    can_manage_wall: canManageSettings || canManagePolicy || req.can('wall.stats.view', wall.id),
-    can_manage_invite_policy: !!canManagePolicy,
-    can_generate_invites: canIssueWallInvitation(req.db, wall, req.user.id),
-  };
-}
 
 function managedWall(req) {
   return req.db.prepare('SELECT id, name, description, owner_id, status, require_join_approval, visibility, invite_permission, created_at FROM walls WHERE id=?')
@@ -68,17 +39,26 @@ function inviteStatus(invite, now = Date.now()) {
   return invite.active ? 'active' : 'invalidated';
 }
 
+const inviteSelect = 'SELECT i.*, u.nickname AS creator_name, ' +
+  '(SELECT COUNT(DISTINCT r.user_id) FROM wall_invite_redemptions r WHERE r.invite_id=i.id) AS tracked_users, ' +
+  '(SELECT COUNT(*) FROM wall_invite_redemptions r WHERE r.invite_id=i.id) AS tracked_uses, ' +
+  '(SELECT COUNT(*) FROM wall_invite_redemptions r WHERE r.invite_id=i.id AND r.user_id IS NULL) AS unidentified_uses ' +
+  'FROM wall_invites i LEFT JOIN users u ON u.id=i.creator_id';
+
 function inviteResponse(req, invite, permissions) {
   const status = inviteStatus(invite);
+  const { tracked_uses, unidentified_uses, ...fields } = invite;
+  const complete = !!invite.statistics_complete && tracked_uses === invite.use_count && unidentified_uses === 0;
   return {
-    ...invite, status, active: status === 'active',
+    ...fields, status, active: status === 'active',
+    statistics_complete: complete,
+    used_users: complete ? invite.tracked_users : null,
     can_invalidate: permissions.can_manage_settings || permissions.can_manage_invite_policy || invite.creator_id === req.user.id,
   };
 }
 
 function readInvite(db, id, wallId) {
-  return db.prepare('SELECT i.*, u.nickname AS creator_name FROM wall_invites i LEFT JOIN users u ON u.id=i.creator_id WHERE i.id=? AND i.wall_id=?')
-    .get(id, wallId);
+  return db.prepare(inviteSelect + ' WHERE i.id=? AND i.wall_id=?').get(id, wallId);
 }
 
 function inviteExpiryDate(expiry, now) {
@@ -245,6 +225,21 @@ router.get('/discover', authRequired, (req, res) => {
   res.json(walls);
 });
 
+// ===== 跨墙集中管理：静态路径必须在 /:id 之前，忽略当前浏览墙头 =====
+router.get('/management', noStore, authRequired, (req, res) => {
+  if (req.query.q !== undefined && (typeof req.query.q !== 'string' || req.query.q.length > 100)) return res.status(400).json({ error: '搜索关键词无效' });
+  res.json(listManagedWalls(req, (req.query.q || '').trim()));
+});
+
+router.post('/management/batch', noStore, authRequired, (req, res, next) => {
+  try {
+    res.json(batchUpdateWalls(req, req.body));
+  } catch (error) {
+    if (!error.status || !error.code) return next(error);
+    res.status(error.status).json({ error: error.message, code: error.code, ...(error.wallId === undefined ? {} : { wall_id: error.wallId }) });
+  }
+});
+
 // ===== 校园墙管理与邀请码 =====
 router.get('/:id/manage', noStore, authRequired, wallPathContext, requireWallSettingsView, (req, res) => {
   const result = wallSettingsResponse(req);
@@ -321,10 +316,11 @@ router.put('/:id/settings', noStore, authRequired, wallPathContext, requireWallS
 router.get('/:id/invites', noStore, authRequired, wallPathContext, (req, res) => {
   const permissions = wallPermissions(req, managedWall(req));
   const manageAll = permissions.can_manage_settings || permissions.can_manage_invite_policy;
-  const invites = req.db.prepare('SELECT i.*, u.nickname AS creator_name FROM wall_invites i LEFT JOIN users u ON u.id=i.creator_id WHERE i.wall_id=?' +
+  const invites = req.db.prepare(inviteSelect + ' WHERE i.wall_id=?' +
     (manageAll ? '' : ' AND i.creator_id=?') + ' ORDER BY i.id DESC LIMIT 200').all(...(manageAll ? [req.wallId] : [req.wallId, req.user.id]));
   if (!manageAll && !permissions.can_generate_invites && !invites.length) return deletionError(res, 403, 'PERMISSION_DENIED', '没有查看邀请码的权限');
-  res.json({ invites: invites.map(invite => inviteResponse(req, invite, permissions)), permissions, ...permissions });
+  const statistics = inviteStatistics(req.db, req.wallId, manageAll ? undefined : req.user.id);
+  res.json({ invites: invites.map(invite => inviteResponse(req, invite, permissions)), statistics, permissions, ...permissions });
 });
 
 router.post('/:id/invites', noStore, authRequired, wallPathContext, (req, res) => {
@@ -391,6 +387,8 @@ router.post('/join-by-code', noStore, authRequired, (req, res) => {
     } else {
       req.db.prepare("INSERT INTO wall_members (wall_id,user_id,wall_role,status) VALUES (?,?,'member','active')").run(wall.id, req.user.id);
     }
+    req.db.prepare('INSERT INTO wall_invite_redemptions (invite_id,user_id,redeemed_at) VALUES (?,?,?)')
+      .run(invite.id, req.user.id, new Date().toISOString());
     req.db.exec('COMMIT');
   } catch (error) {
     req.db.exec('ROLLBACK');

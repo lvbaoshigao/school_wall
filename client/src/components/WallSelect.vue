@@ -263,9 +263,11 @@ onBeforeUnmount(() => { removeListeners(); clearTimeout(searchTimer) })
   background: var(--bg-input); color: var(--text-primary);
   font-family: inherit; font-size: var(--font-sm); line-height: 1.5; text-align: start;
   cursor: pointer; vertical-align: middle;
+  transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease);
 }
 .wall-select:not(:disabled):hover { background: var(--bg-input-focus); }
-.wall-select:focus-visible, .wall-select.is-open { outline: 2px solid var(--text-link); outline-offset: 2px; }
+.wall-select.is-open { background: var(--accent-soft); border-color: var(--accent-line); box-shadow: var(--glass-highlight); }
+.wall-select:focus-visible { border-color: transparent; box-shadow: none; outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .wall-select:disabled { opacity: 0.6; cursor: not-allowed; }
 .wall-select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wall-select-caret, .wall-select-check { flex-shrink: 0; }

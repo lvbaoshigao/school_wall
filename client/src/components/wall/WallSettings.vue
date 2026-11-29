@@ -31,6 +31,7 @@ const stationError = ref('')
 const settingsWall = ref(null)
 const permissions = ref({})
 const inviteRows = ref([])
+const inviteStatistics = ref(null)
 const sentInvitations = ref([])
 const incomingInvitations = ref([])
 const managerCandidates = ref([])
@@ -113,10 +114,14 @@ function currentScope(sequence, key, controller) {
 function captureScope() { return { id: wallId.value, key: scopeKey.value } }
 function scopeStillCurrent(scope) { return !disposed && !!scope.id && scope.id === wallId.value && scope.key === scopeKey.value }
 function wallPath(id = wallId.value) { return '/walls/' + encodeURIComponent(String(id)) }
+function wallConfig(id, extra = {}) {
+  return { ...extra, headers: { ...extra.headers, 'X-Wall-Id': String(id) } }
+}
 function resetState() {
   settingsWall.value = null
   permissions.value = {}
   inviteRows.value = []
+  inviteStatistics.value = null
   sentInvitations.value = []
   incomingInvitations.value = []
   managerCandidates.value = []
@@ -174,6 +179,29 @@ function inviteList(data) {
   if (Array.isArray(data)) return data
   return []
 }
+function countValue(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+function formatCount(value) {
+  return countValue(value)?.toLocaleString() ?? '—'
+}
+function applyInviteData(data) {
+  inviteRows.value = inviteList(data)
+  const statistics = data?.statistics
+  inviteStatistics.value = statistics && typeof statistics === 'object' && !Array.isArray(statistics) ? {
+    used_users: countValue(statistics.used_users),
+    tracked_users: countValue(statistics.tracked_users),
+    use_count: countValue(statistics.use_count),
+    total_invites: countValue(statistics.total_invites),
+    active_invites: countValue(statistics.active_invites),
+    statistics_complete: statistics.statistics_complete === true && countValue(statistics.used_users) !== null,
+  } : null
+  permissionsFrom(data)
+}
+function inviteUsageLabel(invite) {
+  const complete = invite.statistics_complete === true && countValue(invite.used_users) !== null
+  return (complete ? '已使用 ' : '已记录 ') + formatCount(complete ? invite.used_users : invite.tracked_users) + ' 人 · ' + formatCount(invite.use_count) + ' 次'
+}
 function invitationList(data) {
   if (Array.isArray(data?.invitations)) return data.invitations
   return []
@@ -190,6 +218,7 @@ async function loadScope() {
   const controller = new AbortController()
   activeController = controller
   const sequence = ++loadSequence
+  const codeSequence = ++inviteSequence
   const key = scopeKey.value
   const id = wallId.value
   resetState()
@@ -201,9 +230,9 @@ async function loadScope() {
   loading.value = true
   const base = wallPath(id)
   const results = await Promise.allSettled([
-    api.get(base + '/settings', { signal: controller.signal }),
-    api.get(base + '/invites', { signal: controller.signal }),
-    api.get('/walls/invitations', { signal: controller.signal }),
+    api.get(base + '/settings', wallConfig(id, { signal: controller.signal })),
+    api.get(base + '/invites', wallConfig(id, { signal: controller.signal })),
+    api.get('/walls/invitations', wallConfig(id, { signal: controller.signal })),
   ])
   if (!currentScope(sequence, key, controller)) return
 
@@ -214,11 +243,12 @@ async function loadScope() {
   } else {
     settingsError.value = getApiErrorMessage(settingsResult.reason, '校园墙设置加载失败，请重试')
   }
-  if (inviteResult.status === 'fulfilled') {
-    inviteRows.value = inviteList(inviteResult.value.data)
-    permissionsFrom(inviteResult.value.data)
-  } else {
-    invitesError.value = getApiErrorMessage(inviteResult.reason, '邀请码列表加载失败，请重试')
+  if (codeSequence === inviteSequence) {
+    if (inviteResult.status === 'fulfilled') {
+      applyInviteData(inviteResult.value.data)
+    } else {
+      invitesError.value = getApiErrorMessage(inviteResult.reason, '邀请码列表加载失败，请重试')
+    }
   }
   if (incomingResult.status === 'fulfilled') {
     incomingInvitations.value = invitationList(incomingResult.value.data)
@@ -235,9 +265,9 @@ async function loadManagerCandidates(scope = captureScope(), controller = null) 
   const sequence = ++managerSequence
   managersLoading.value = true
   try {
-    const { data } = await api.get(wallPath(scope.id) + '/members', {
+    const { data } = await api.get(wallPath(scope.id) + '/members', wallConfig(scope.id, {
       params: { status: 'active' }, signal: controller?.signal,
-    })
+    }))
     if (!scopeStillCurrent(scope) || sequence !== managerSequence) return
     const rows = Array.isArray(data) ? data : Array.isArray(data?.members) ? data.members : []
     managerCandidates.value = rows.filter(row => row.status === 'active').map(row => ({
@@ -257,7 +287,7 @@ async function loadSentInvitations(scope = captureScope(), controller = null) {
   if (!scope.id || !canGenerateInvites.value) return
   const sequence = ++sentSequence
   try {
-    const { data } = await api.get(wallPath(scope.id) + '/invitations', { signal: controller?.signal })
+    const { data } = await api.get(wallPath(scope.id) + '/invitations', wallConfig(scope.id, { signal: controller?.signal }))
     if (!scopeStillCurrent(scope) || sequence !== sentSequence) return
     sentInvitations.value = invitationList(data)
   } catch (error) {
@@ -269,20 +299,20 @@ async function refreshCodes(scope = captureScope()) {
   if (!scope.id) return
   const sequence = ++inviteSequence
   try {
-    const { data } = await api.get(wallPath(scope.id) + '/invites')
+    const { data } = await api.get(wallPath(scope.id) + '/invites', wallConfig(scope.id))
     if (!scopeStillCurrent(scope) || sequence !== inviteSequence) return
-    inviteRows.value = inviteList(data)
-    permissionsFrom(data)
+    applyInviteData(data)
     invitesError.value = ''
   } catch (error) {
     if (!scopeStillCurrent(scope) || sequence !== inviteSequence) return
+    inviteStatistics.value = null
     invitesError.value = getApiErrorMessage(error, '邀请码列表加载失败，请重试')
   }
 }
 async function refreshIncoming(scope = captureScope()) {
   const sequence = ++incomingSequence
   try {
-    const { data } = await api.get('/walls/invitations')
+    const { data } = await api.get('/walls/invitations', wallConfig(scope.id))
     if (!scopeStillCurrent(scope) || sequence !== incomingSequence) return
     incomingInvitations.value = invitationList(data)
   } catch (error) {
@@ -312,7 +342,7 @@ async function saveBaseSettings() {
     visibility: baseForm.value.visibility,
   }
   try {
-    const { data } = await api.put(wallPath(scope.id) + '/settings', payload)
+    const { data } = await api.put(wallPath(scope.id) + '/settings', payload, wallConfig(scope.id))
     if (!scopeStillCurrent(scope)) return
     if (data?.wall) {
       const updated = normalizeWall({ ...settingsWall.value, ...data.wall })
@@ -341,7 +371,7 @@ async function saveInvitePolicy() {
   const payload = { invite_permission: policyForm.value.invite_permission }
   if (isOwner.value) payload.invite_manager_ids = policyForm.value.invite_manager_ids.map(Number)
   try {
-    const { data } = await api.put(wallPath(scope.id) + '/settings', payload)
+    const { data } = await api.put(wallPath(scope.id) + '/settings', payload, wallConfig(scope.id))
     if (!scopeStillCurrent(scope)) return
     if (data?.wall) {
       const updated = normalizeWall({ ...settingsWall.value, ...data.wall })
@@ -380,7 +410,7 @@ async function createCode() {
     const { data } = await api.post(wallPath(scope.id) + '/invites', {
       duration: codeDuration.value,
       max_uses: maxUsesUnlimited.value ? null : Number(maxUses.value),
-    })
+    }, wallConfig(scope.id))
     if (!scopeStillCurrent(scope)) return
     if (data?.invite) inviteRows.value = [data.invite, ...inviteRows.value.filter(row => row.id !== data.invite.id)]
     setFeedback('邀请码已生成，请复制并分享给需要加入的人。')
@@ -419,7 +449,7 @@ async function revokeCode(invite) {
   revokeBusyId.value = invite.id
   const scope = captureScope()
   try {
-    await api.post(wallPath(scope.id) + '/invites/' + encodeURIComponent(String(invite.id)) + '/invalidate')
+    await api.post(wallPath(scope.id) + '/invites/' + encodeURIComponent(String(invite.id)) + '/invalidate', {}, wallConfig(scope.id))
     if (!scopeStillCurrent(scope)) return
     pendingRevokeId.value = null
     setFeedback('邀请码已撤销。')
@@ -435,7 +465,7 @@ async function sendStationInvitation() {
   sendingStation.value = true
   const scope = captureScope()
   try {
-    const { data } = await api.post(wallPath(scope.id) + '/invitations', { username })
+    const { data } = await api.post(wallPath(scope.id) + '/invitations', { username }, wallConfig(scope.id))
     if (!scopeStillCurrent(scope)) return
     stationUsername.value = ''
     setFeedback('站内邀请已发送。')
@@ -451,7 +481,7 @@ async function decideInvitation(invitation, decision) {
   decisionBusyId.value = invitation.id
   const scope = captureScope()
   try {
-    const { data } = await api.post('/walls/invitations/' + encodeURIComponent(String(invitation.id)) + '/' + decision)
+    const { data } = await api.post('/walls/invitations/' + encodeURIComponent(String(invitation.id)) + '/' + decision, {}, wallConfig(scope.id))
     if (!scopeStillCurrent(scope)) return
     incomingInvitations.value = incomingInvitations.value.filter(row => row.id !== invitation.id)
     const message = data?.message || (decision === 'accept' ? '已接受站内邀请。' : '已拒绝站内邀请。')
@@ -601,24 +631,45 @@ function stationStatusLabel(status) {
         </div>
         <button type="button" class="btn btn-secondary" :disabled="loading" @click="refreshCodes()">刷新列表</button>
       </div>
-      <div v-if="canGenerateInvites" class="create-invite-form">
-        <div class="field-block">
-          <label :for="idPrefix + '-duration'">有效期限</label>
-          <WallSelect :id="idPrefix + '-duration'" v-model="codeDuration" :options="inviteDurations" :disabled="creatingCode" />
+      <dl v-if="inviteStatistics" class="invite-metrics">
+        <div>
+          <dt>{{ inviteStatistics.statistics_complete ? '总使用人数' : '已记录人数' }}</dt>
+          <dd>{{ formatCount(inviteStatistics.statistics_complete ? inviteStatistics.used_users : inviteStatistics.tracked_users) }} <small>人</small></dd>
         </div>
-        <div class="field-block">
-          <span class="field-label">使用次数</span>
-          <label class="check-row compact-check">
-            <input v-model="maxUsesUnlimited" type="checkbox" :disabled="creatingCode" />
-            <span><strong>不限使用次数</strong><small>不勾选时，请指定可使用次数。</small></span>
-          </label>
-          <div v-if="!maxUsesUnlimited" class="number-field">
-            <label class="sr-only" :for="maxUsesId">邀请码最多可使用次数</label>
-            <input :id="maxUsesId" v-model="maxUses" type="number" min="1" max="1000000" step="1" inputmode="numeric" :disabled="creatingCode" />
-            <span>次</span>
+        <div>
+          <dt>成功使用次数</dt>
+          <dd>{{ formatCount(inviteStatistics.use_count) }} <small>次</small></dd>
+        </div>
+        <div>
+          <dt>有效码</dt>
+          <dd>{{ formatCount(inviteStatistics.active_invites) }} <small>个</small></dd>
+        </div>
+      </dl>
+      <p v-if="inviteStatistics" class="field-help invite-statistics-note">
+        人数按当前权限可见的全部邀请码去重统计。<template v-if="!inviteStatistics.statistics_complete">部分旧码的历史人数不完整，仅显示已记录人数；成功使用次数包含历史使用。</template>
+      </p>
+      <p v-else-if="wallId && !loading && !invitesError" class="field-help invite-statistics-note">使用统计暂不可用，请刷新重试。</p>
+      <div v-if="canGenerateInvites" class="create-invite-form">
+        <div class="field-block invite-duration-field">
+          <label :for="idPrefix + '-duration'">有效期限</label>
+          <WallSelect :id="idPrefix + '-duration'" v-model="codeDuration" :options="inviteDurations" :disabled="creatingCode" :aria-describedby="idPrefix + '-duration-help'" />
+        </div>
+        <div class="field-block invite-limit-field">
+          <label :for="maxUsesId">使用上限</label>
+          <div class="usage-limit-controls">
+            <div class="number-field">
+              <input :id="maxUsesId" v-model="maxUses" type="number" min="1" max="1000000" step="1" inputmode="numeric" :disabled="creatingCode || maxUsesUnlimited" :aria-describedby="idPrefix + '-max-uses-help'" />
+              <span>次</span>
+            </div>
+            <label class="check-row compact-check" :for="idPrefix + '-unlimited'">
+              <input :id="idPrefix + '-unlimited'" v-model="maxUsesUnlimited" type="checkbox" :disabled="creatingCode" :aria-describedby="idPrefix + '-max-uses-help'" />
+              <span>不限</span>
+            </label>
           </div>
         </div>
         <button type="button" class="btn btn-primary create-button" :disabled="creatingCode || (!maxUsesUnlimited && (!Number.isSafeInteger(Number(maxUses)) || Number(maxUses) < 1))" @click="createCode"><LoadingIndicator v-if="creatingCode" :size="18" decorative />{{ creatingCode ? '生成中…' : '生成邀请码' }}</button>
+        <p :id="idPrefix + '-duration-help'" class="field-help invite-duration-help">从生成时开始计算有效期。</p>
+        <p :id="idPrefix + '-max-uses-help'" class="field-help invite-limit-help">{{ maxUsesUnlimited ? '不限制成功加入次数。' : '每次成功加入消耗 1 次，失败或已是成员不计次。' }}</p>
       </div>
       <p v-else-if="hasLoadedSettings && !canGenerateInvites" class="read-only-note">当前邀请码规则不允许你创建邀请码。若你是代码创建者，仍可撤销自己创建且尚可撤销的代码。</p>
       <p v-if="invitesError" class="inline-error" role="alert">{{ invitesError }} <button type="button" class="text-button" @click="refreshCodes()">重试</button></p>
@@ -633,6 +684,8 @@ function stationStatusLabel(status) {
             <span class="status-pill" :class="'status-' + (invite.status || (invite.active ? 'active' : 'invalidated'))">{{ inviteStatusLabel(invite) }}</span>
             <span>创建者：{{ invite.creator_name || (Number(invite.creator_id) === Number(userStore.user?.id) ? '我' : '成员') }}</span>
             <span>到期：{{ formatDate(invite.expires_at) }}</span>
+            <span>{{ inviteUsageLabel(invite) }}</span>
+            <span v-if="invite.statistics_complete === false" class="invite-history-note">历史人数不完整</span>
             <span>剩余：{{ remainingUses(invite) }} 次</span>
           </div>
           <div v-if="codeCanBeRevoked(invite) && invite.status === 'active'" class="revoke-area">
@@ -716,8 +769,13 @@ h4 { margin: 0 0 var(--space-2); font-size: var(--font-base); }
 .visibility-options { display: grid; gap: var(--space-2); margin: 0 0 var(--space-4); padding: 0; border: 0; }
 .visibility-options legend { margin-bottom: var(--space-2); font-size: var(--font-base); font-weight: 700; }
 .visibility-option { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); cursor: pointer; transition: border-color var(--motion-fast), background var(--motion-fast); }
-.visibility-option.selected { border-color: var(--accent-1); background: color-mix(in srgb, var(--accent-1) 8%, var(--surface-card)); }
+.visibility-option.selected { border-color: color-mix(in srgb, var(--accent-1) 30%, var(--border)); background: color-mix(in srgb, var(--accent-1) 5%, var(--surface-card)); }
+.visibility-options:disabled .visibility-option { cursor: default; }
 .visibility-option input, .check-row input, .confirm-hidden input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent-1); }
+.visibility-option input[type="radio"] { appearance: none; -webkit-appearance: none; position: relative; box-sizing: border-box; padding: 0; border: 1px solid var(--control-border); border-radius: 50%; background: var(--bg-input); box-shadow: none; }
+.visibility-option input[type="radio"]:checked { border-color: color-mix(in srgb, var(--accent-1) 60%, var(--control-border)); background: var(--bg-input); box-shadow: none; }
+.visibility-option input[type="radio"]:checked::after { content: ''; position: absolute; display: block; top: 50%; left: 50%; width: 6px; height: 6px; margin: 0; border-radius: 50%; background: var(--accent-1); transform: translate(-50%, -50%); }
+.visibility-option input[type="radio"]:focus-visible { outline: 2px solid var(--text-link); outline-offset: 3px; }
 .radio-copy { display: grid; gap: 3px; }
 .option-title { font-weight: 700; }
 .option-description { color: var(--text-muted); font-size: var(--font-sm); line-height: var(--leading-normal); }
@@ -746,20 +804,32 @@ h4 { margin: 0 0 var(--space-2); font-size: var(--font-base); }
 .text-button { padding: 0; border: 0; color: var(--text-link); background: transparent; text-decoration: underline; cursor: pointer; font: inherit; }
 .feedback { margin: 0; padding: var(--space-3); border: 1px solid var(--border-accent); border-radius: var(--radius-sm); color: var(--text-link); background: var(--bg-card); font-size: var(--font-sm); }
 .feedback-error { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); color: var(--danger); }
-.create-invite-form { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(190px, 1fr) auto; align-items: end; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); }
-.create-invite-form .field-block { margin: 0; }
-.compact-check { margin: 0; }
-.compact-check strong { font-size: var(--font-xs); }
-.number-field { display: flex; align-items: center; gap: var(--space-2); }
-.number-field input { max-width: 140px; }
-.number-field span { color: var(--text-muted); font-size: var(--font-sm); }
-.create-button { min-height: 42px; white-space: nowrap; }
+.invite-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: 0 0 var(--space-2); }
+.invite-metrics > div { min-width: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent-1) 4%, var(--bg-card)); }
+.invite-metrics dt { color: var(--text-muted); font-size: var(--font-xs); }
+.invite-metrics dd { margin: var(--space-1) 0 0; overflow-wrap: anywhere; font-size: var(--font-lg); font-weight: 700; }
+.invite-metrics small { font-size: var(--font-xs); font-weight: 400; color: var(--text-muted); }
+.invite-statistics-note { margin-bottom: var(--space-3); }
+.create-invite-form { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(210px, 1.3fr) auto; grid-template-areas: "duration limit submit" "duration-help limit-help limit-help"; align-items: end; gap: var(--space-2) var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); }
+.create-invite-form .field-block { min-width: 0; margin: 0; }
+.invite-duration-field { grid-area: duration; }
+.invite-limit-field { grid-area: limit; }
+.invite-duration-help { grid-area: duration-help; align-self: start; }
+.invite-limit-help { grid-area: limit-help; align-self: start; }
+.usage-limit-controls { display: flex; align-items: center; gap: var(--space-3); min-height: 42px; }
+.compact-check { flex: none; align-items: center; gap: var(--space-2); margin: 0; min-height: 42px; white-space: nowrap; }
+.number-field { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--space-2); }
+.number-field input { min-width: 0; }
+.number-field input:disabled { opacity: .5; }
+.number-field span { flex: none; color: var(--text-muted); font-size: var(--font-sm); }
+.create-button { grid-area: submit; min-height: 42px; white-space: nowrap; }
 .empty-note { margin: var(--space-3) 0 0; }
 .invite-list, .station-list { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
 .invite-row { display: grid; grid-template-columns: minmax(150px, .7fr) minmax(220px, 1.2fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); }
 .invite-code-area { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .invite-code { color: var(--text-primary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-md); font-weight: 800; letter-spacing: .08em; }
 .invite-details { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); color: var(--text-muted); font-size: var(--font-xs); }
+.invite-history-note { color: var(--warning); }
 .status-active { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, var(--border)); background: color-mix(in srgb, var(--success) 8%, transparent); }
 .status-expired, .status-exhausted, .status-invalidated { color: var(--text-muted); border-color: var(--border); background: var(--bg-card); }
 .revoke-area { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); }
@@ -783,15 +853,13 @@ h4 { margin: 0 0 var(--space-2); font-size: var(--font-base); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 @media (max-width: 720px) {
   .settings-card { padding: var(--space-3); }
-  .create-invite-form { grid-template-columns: 1fr 1fr; }
-  .create-button { grid-column: 1 / -1; }
+  .create-invite-form { grid-template-columns: 1fr; grid-template-areas: "duration" "duration-help" "limit" "limit-help" "submit"; }
+  .invite-limit-field, .create-button { margin-top: var(--space-2); }
   .invite-row { grid-template-columns: 1fr; align-items: start; }
   .revoke-area { justify-content: flex-start; }
 }
 @media (max-width: 480px) {
   .panel-heading { flex-direction: column; }
-  .create-invite-form { grid-template-columns: 1fr; }
-  .create-button { grid-column: auto; }
   .station-form { align-items: stretch; flex-direction: column; }
   .station-row { align-items: flex-start; flex-direction: column; }
 }

@@ -466,7 +466,7 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
 <template>
   <div class="inbox-page">
     <div class="page-header">
-      <h2 class="page-title">收件箱</h2>
+      <h2 class="page-title glass page-title-surface">收件箱</h2>
       <div class="header-actions" v-if="activeTab === 'inbox'">
         <button class="btn btn-sm btn-secondary" @click="markAllRead" :disabled="loading || bulkBusy || totalUnread === 0">全部已读</button>
         <button class="btn btn-sm btn-danger" @click="deleteAll" :disabled="loading || bulkBusy || messages.length === 0">全部删除</button>
@@ -539,7 +539,7 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
       <button class="tab" :class="{ active: activeTab === 'sent' }" @click="switchTab('sent')">已发送</button>
     </div>
 
-    <div v-if="activeTab === 'inbox'" class="filter-bar">
+    <div v-if="activeTab === 'inbox'" class="filter-bar glass">
       <button v-for="f in filters" :key="f.key" class="filter-btn" :aria-pressed="activeFilter === f.key" :class="{ active: activeFilter === f.key }" @click="switchFilter(f.key)">
         {{ f.label }}
         <span v-if="f.key !== 'all' && unreadCounts[f.key] > 0" class="filter-badge">{{ unreadCounts[f.key] }}</span>
@@ -643,7 +643,7 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
 .inbox-page { animation: fadeIn 0.5s ease; }
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 8px; }
 .page-title { font-size: 1.5rem; }
-.header-actions { display: flex; gap: 8px; }
+.header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* 待处理申请 */
 .approvals { margin-bottom: var(--space-5); }
@@ -718,12 +718,13 @@ onBeforeUnmount(() => { disposed = true; listVersion++; listController?.abort();
 
 .tabs { display: flex; padding: 4px; margin-bottom: 12px; gap: 4px; }
 .tab { flex: 1; background: none; border: none; color: var(--text-secondary); padding: 10px 16px; font-size: 0.875rem; font-weight: 600; cursor: pointer; border-radius: var(--radius-md); transition: all 0.3s; display: flex; align-items: center; justify-content: center; gap: 6px; }
-.tab.active { background: rgba(255,255,255,0.2); color: #fff; }
+.tab.active { background: var(--accent-soft); color: var(--text-link); }
 .badge { background: var(--danger); color: #fff; font-size: 0.6875rem; padding: 2px 6px; border-radius: var(--radius-md); min-width: 18px; text-align: center; }
-.filter-bar { display: flex; gap: 8px; margin-bottom: 16px; overflow-x: auto; padding-bottom: 4px; }
-.filter-btn { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15); color: var(--text-secondary); padding: 6px 14px; border-radius: var(--radius-pill); font-size: 0.8125rem; cursor: pointer; transition: all 0.2s; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
-.filter-btn.active { background: rgba(169,155,134,0.25); border-color: rgba(201,185,154,0.4); color: var(--text-link); }
-.filter-btn:hover { background: rgba(255,255,255,0.2); }
+.filter-bar { display: flex; gap: 8px; margin-bottom: 16px; overflow-x: auto; padding: var(--space-1); }
+.filter-btn { flex-shrink: 0; min-height: 44px; background: transparent; border: 1px solid transparent; color: var(--text-secondary); padding: 6px 14px; border-radius: var(--radius-pill); font-size: 0.8125rem; cursor: pointer; transition: background-color var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease); white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+.filter-btn.active { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text-link); }
+.filter-btn:hover { background: var(--bg-input-focus); }
+.filter-bar:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .filter-badge { background: var(--danger); color: #fff; font-size: 0.625rem; padding: 1px 5px; border-radius: var(--radius-sm); }
 .msg-card { padding: 16px; margin-bottom: 12px; cursor: pointer; transition: all 0.3s; border-left: 3px solid transparent; }
 .msg-card:hover { transform: translateY(-2px); }

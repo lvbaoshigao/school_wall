@@ -157,7 +157,7 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
 <template>
   <div class="conversations-page" :class="{ compact: dense }">
     <div class="page-header">
-      <div><h1>树洞对话</h1><p class="page-intro text-muted">给情绪留一点空间，身份始终保密</p></div>
+      <div><h1 class="glass page-title-surface">树洞对话</h1><p class="page-intro text-muted">给情绪留一点空间，身份始终保密</p></div>
       <div class="header-actions">
         <button class="btn btn-secondary btn-sm" :disabled="loading || deleting" @click="loadConversations()">刷新</button>
         <button v-if="!selectMode && activeTab === 'my'" class="btn btn-secondary btn-sm" :disabled="loading || myConversations.length === 0" @click="enterSelectMode">选择</button>
@@ -171,7 +171,7 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
     </div>
 
     <!-- 选项卡 -->
-    <div class="tab-bar" role="group" aria-label="树洞会话类型">
+    <div class="tab-bar glass" role="group" aria-label="树洞会话类型">
       <button class="tab-btn" :class="{ active: activeTab === 'my' }" :aria-pressed="activeTab === 'my'" @click="activeTab = 'my'">
         我的对话 <span v-if="myConversations.length" class="tab-count">{{ myConversations.length }}</span>
       </button>
@@ -279,10 +279,10 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
 .page-header h2 { font-size: 1.5rem; }
 .header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-.tab-bar { display: flex; gap: 4px; margin-bottom: 16px; background: var(--bg-input); padding: 3px; border-radius: var(--radius-pill); }
+.tab-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; padding: 3px; border-radius: var(--radius-pill); }
 .tab-btn {
   flex: 1; border: none; background: none; color: var(--text-muted);
-  padding: 8px 16px; border-radius: var(--radius-pill); font-size: 0.875rem;
+  min-height: 44px; padding: 8px 16px; border-radius: var(--radius-pill); font-size: 0.875rem;
   cursor: pointer; transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 6px;
 }
 .tab-btn.active { background: var(--accent-soft); color: var(--text-primary); font-weight: 600; }

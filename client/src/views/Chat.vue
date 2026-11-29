@@ -190,7 +190,7 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
 
 <template>
   <div class="chat-page" :class="{ compact: dense }">
-    <header class="page-heading"><div><h1>会话</h1><p class="text-muted">继续未完的对话，或和同学打个招呼</p></div><RouterLink class="btn btn-secondary btn-sm" to="/tree-hole/list"><Icon name="leaf" :size="16" />匿名树洞</RouterLink></header>
+    <header class="page-heading"><div><h1 class="glass page-title-surface">会话</h1><p class="text-muted">继续未完的对话，或和同学打个招呼</p></div><RouterLink class="btn btn-secondary btn-sm" to="/tree-hole/list"><Icon name="leaf" :size="16" />匿名树洞</RouterLink></header>
 
     <!-- 搜索好友 / 发现好友：各自是独立页面，这里只是入口 -->
     <div class="find-bar glass">
@@ -206,7 +206,7 @@ onBeforeUnmount(() => { disposed = true; scope.dispose(); stopPolling(); documen
       </button>
     </div>
 
-    <div class="view-tabs" role="group" aria-label="聊天列表类型">
+    <div class="view-tabs glass" role="group" aria-label="聊天列表类型">
       <button :aria-pressed="activeTab === 'recent'" :class="{ active: activeTab === 'recent' }" @click="activeTab = 'recent'">最近会话 <span v-if="unreadTotal" class="unread-badge">{{ unreadTotal > 99 ? '99+' : unreadTotal }}</span></button>
       <button :aria-pressed="activeTab === 'friends'" :class="{ active: activeTab === 'friends' }" @click="activeTab = 'friends'">好友 <span v-if="pendingRequests.length" class="request-count">{{ pendingRequests.length }} 个请求</span></button>
     </div>
@@ -548,7 +548,7 @@ h2 { font-size: 1.5rem; margin-bottom: 20px; }
 .page-heading { display: flex; gap: var(--space-4); justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: var(--space-5); }
 .page-heading h1 { font-size: var(--font-2xl); letter-spacing: -.035em; margin-bottom: var(--space-2); }
 .page-heading p { font-size: var(--font-sm); }
-.view-tabs { display: flex; gap: var(--space-1); padding-bottom: var(--space-3); margin-bottom: var(--space-4); border-bottom: 1px solid var(--border); }
+.view-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1); margin-bottom: var(--space-4); }
 .view-tabs button { background: transparent; border: 0; display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; padding: .65rem 1rem; border-radius: var(--radius-sm); color: var(--text-secondary); cursor: pointer; }
 .view-tabs button.active { background: var(--accent-soft); color: var(--text-link); font-weight: 600; }
 .conversation-tools { display: flex; align-items: end; gap: var(--space-3); flex-wrap: wrap; }
@@ -574,7 +574,7 @@ h2 { font-size: 1.5rem; margin-bottom: 20px; }
 .sort-tabs { background: var(--bg-input); }
 .sort-tab.active { background: var(--accent-soft); color: var(--text-link); }
 .action-btn:hover { background: var(--bg-card-hover); }
-@media (max-width: 480px) { .conversation-row { padding: var(--space-4); gap: var(--space-3); } .conversation-sort { flex: 1; } .conversation-tools > .btn { flex: 1; } .conversation-top { flex-wrap: wrap; gap: var(--space-1); } .chat-hint { font-size: var(--font-xs); } }
+@media (max-width: 480px) { .conversation-row { padding: var(--space-4); gap: var(--space-3); } .conversation-search { flex-basis: 100%; } .conversation-sort { flex: 1 1 9rem; } .conversation-tools > .btn { flex: 0 0 auto; white-space: nowrap; } .conversation-top { flex-wrap: wrap; gap: var(--space-1); } .chat-hint { font-size: var(--font-xs); } }
 .conversation-row { min-width: 0; transition: background-color .2s var(--ease), border-color .2s var(--ease), box-shadow .2s var(--ease); }
 .conversation-row.has-unread { background: color-mix(in srgb, var(--accent-soft) 62%, var(--surface-card)); border-color: var(--accent-line); box-shadow: inset 3px 0 0 var(--accent-1), var(--shadow-md); }
 .conversation-top, .conversation-bottom { min-width: 0; }

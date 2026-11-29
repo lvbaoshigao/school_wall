@@ -213,8 +213,8 @@ onDeactivated(() => {
   <div class="home">
     <!-- 话题分类入口（桌面收起左栏 / 移动弹出抽屉） -->
     <div class="home-topbar">
-      <div class="feed-heading"><h1>校园动态</h1></div>
-      <button class="btn btn-secondary btn-sm topic-toggle" @click="toggleCategorySidebar"
+      <div class="feed-heading glass page-title-surface"><h1>校园动态</h1></div>
+      <button class="btn btn-secondary btn-sm glass topic-toggle" @click="toggleCategorySidebar"
               :aria-expanded="mobileTopics ? showTopicDrawer : showCategorySidebar" :aria-controls="mobileTopics ? 'topic-drawer' : 'topic-panel'"
               title="话题分类">
         话题
@@ -375,7 +375,7 @@ onDeactivated(() => {
 /* 话题分类入口：与它控制的左栏同侧 */
 .home-topbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
 .feed-heading h1 { margin: 0; font-size: var(--font-lg); letter-spacing: -.02em; }
-.topic-toggle { border-radius: var(--radius-pill); }
+.topic-toggle { border-radius: var(--radius-pill); background-color: var(--surface-card); background-image: var(--glass-reflection); border-color: var(--border); box-shadow: var(--glass-card-shadow), var(--glass-card-highlight); }
 
 /* 搜索栏（已移除，功能迁移至顶栏与 /search 页） */
 
@@ -539,7 +539,6 @@ onDeactivated(() => {
 
 @media (max-width: 768px) {
   .home-topbar { margin-bottom: var(--space-3); }
-  .feed-heading { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-4); background: var(--surface-card); border: 1px solid var(--border); border-radius: var(--radius-pill); }
   .feed-heading h1 { margin: 0; font-size: var(--font-base); letter-spacing: 0; }
   .main-layout { flex-direction: column; }
   .wall-sidebar { flex-direction: column; }
