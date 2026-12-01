@@ -8,6 +8,7 @@ import api from '../api'
 import AvatarIcon from './AvatarIcon.vue'
 import Icon from './Icon.vue'
 import LoadingState from './LoadingState.vue'
+import QuickActions from './QuickActions.vue'
 import { useVisiblePolling } from '../composables/useVisiblePolling'
 import { useToast } from '../composables/useToast'
 import { useFocusTrap } from '../composables/useFocusTrap'
@@ -34,6 +35,17 @@ function openCookiePreferences() {
 
 const navRef = ref(null)
 const mobileToggleRef = ref(null)
+const quickActionsRef = ref(null)
+const quickDesktopRef = ref(null)
+const quickMobileRef = ref(null)
+const showQuickActions = ref(false)
+const quickShortcutLabel = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
+function prepareQuickActions() {
+  // 菜单中的快捷键触发需先落到持久按钮，关闭菜单后仍能正确恢复焦点。
+  if (showMobileMenu.value) quickMobileRef.value?.focus({ preventScroll: true })
+  else if (navRef.value?.contains(document.activeElement) && document.activeElement?.closest('.dropdown')) quickDesktopRef.value?.focus({ preventScroll: true })
+  closeMenus()
+}
 const showMenu = ref(false)
 const openDropdown = ref('')
 const showWallMenu = ref(false)
@@ -167,6 +179,7 @@ watch(unreadScope, () => {
   unreadController?.abort()
   unreadCount.value = unreadChat.value = unreadTreeHole.value = unreadSystem.value = unreadAnnouncement.value = 0
   closeMenus()
+  showQuickActions.value = false
   closeAnnouncements()
   if (userStore.isLoggedIn) unreadPolling.refresh()
 }, { flush: 'sync' })
@@ -359,6 +372,9 @@ function renderAnnouncement(announcement) {
         <!-- 主题 / 壁纸放在左侧：右栏已经排了导航项和头像，是最挤的一栏；
              这两个按钮与「当前在看哪个墙」一样属于视图级开关，归到左边也更成组。 -->
         <div class="nav-tools desktop-only">
+          <button v-if="isLoggedIn" ref="quickDesktopRef" class="nav-btn nav-quick-actions" type="button" aria-label="快捷操作" title="快捷操作（Ctrl / ⌘ + K）" aria-haspopup="dialog" aria-controls="quick-actions-dialog" :aria-expanded="showQuickActions" aria-keyshortcuts="Control+k Meta+k" @click="quickActionsRef?.open($event.currentTarget)">
+            <Icon name="compass" :size="18" /><kbd>{{ quickShortcutLabel }}</kbd>
+          </button>
           <button v-if="isLoggedIn" class="nav-btn nav-icon-btn ann-btn" @click="openAnnouncements"
                   title="公告" aria-label="公告">
             <Icon name="megaphone" :size="17" />
@@ -465,11 +481,14 @@ function renderAnnouncement(announcement) {
         </template>
       </div>
 
-      <!-- 移动端汉堡菜单 -->
-      <button ref="mobileToggleRef" class="mobile-menu-btn mobile-only" aria-controls="nav-mobile-panel" :aria-label="showMobileMenu ? '关闭菜单' : '打开菜单'"
-              :aria-expanded="showMobileMenu" @click="showMobileMenu = !showMobileMenu">
-        <Icon :name="showMobileMenu ? 'close' : 'menu'" :size="22" />
-      </button>
+      <!-- 移动端快捷入口与汉堡菜单保持独立的 44px 触摸目标。 -->
+      <div class="nav-mobile-actions mobile-only">
+        <button v-if="isLoggedIn" ref="quickMobileRef" class="nav-btn nav-icon-btn" type="button" aria-label="快捷操作" title="快捷操作" aria-haspopup="dialog" aria-controls="quick-actions-dialog" :aria-expanded="showQuickActions" aria-keyshortcuts="Control+k Meta+k" @click="quickActionsRef?.open($event.currentTarget)"><Icon name="compass" :size="20" /></button>
+        <button ref="mobileToggleRef" class="mobile-menu-btn mobile-only" aria-controls="nav-mobile-panel" :aria-label="showMobileMenu ? '关闭菜单' : '打开菜单'"
+                :aria-expanded="showMobileMenu" @click="showMobileMenu = !showMobileMenu">
+          <Icon :name="showMobileMenu ? 'close' : 'menu'" :size="22" />
+        </button>
+      </div>
     </div>
 
     <!-- 移动端菜单面板 -->
@@ -530,6 +549,8 @@ function renderAnnouncement(announcement) {
       </div>
     </Transition>
   </nav>
+
+  <QuickActions v-if="isLoggedIn" ref="quickActionsRef" v-model:open="showQuickActions" :theme="props.theme" :theme-mode="props.themeMode" :theme-saving="props.themeSaving" :can-open-admin="canOpenAdmin" :can-manage-walls="canManageWalls" @opening="prepareQuickActions" @toggle-theme="emit('toggle-theme')" />
 
   <!-- 公告弹窗 -->
   <Teleport to="body">
@@ -640,6 +661,10 @@ function renderAnnouncement(announcement) {
 /* 两个图标按钮已经是最小尺寸，再压就变形，因此不参与收缩；
    左栏要让位时由旁边的墙切换器（有 ellipsis）收窄。 */
 .nav-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.nav-quick-actions { gap: var(--space-2); background: var(--bg-card); border-color: var(--border); padding-inline: 10px; }
+.nav-quick-actions kbd { color: var(--text-muted); font-family: inherit; font-size: var(--font-xs); white-space: nowrap; }
+.nav-mobile-actions { align-items: center; gap: var(--space-1); flex-shrink: 0; }
+@media (min-width: 1121px) and (max-width: 1280px) { .nav-quick-actions kbd { display: none; } }
 
 .logo {
   min-height: 44px;
@@ -1011,7 +1036,7 @@ function renderAnnouncement(announcement) {
 @media (max-width: 1120px) {
   /* Secondary links fold into the existing mobile panel; no destination is removed. */
   .nav-inner { display: flex; justify-content: space-between; padding-inline: max(8px, var(--safe-area-left), var(--safe-area-right)); }
-  .nav-left { flex: 1; max-width: calc(100% - 52px); }
+  .nav-left { flex: 1; max-width: none; }
   .wall-switcher, .wall-btn { max-width: 100%; }
   .mobile-menu-btn, .nav-back { flex-shrink: 0; }
   .desktop-only { display: none !important; }

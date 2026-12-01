@@ -1,5 +1,6 @@
 import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
+import { createBoundedCache } from '../utils/boundedCache.js'
 import '../styles/markdown.css'
 
 // Keep renderer options local: visiting an editor must not change another view.
@@ -118,24 +119,27 @@ function markdownBody(content) {
 
 /** Markdown 和附件标记统一处理；只有安全的格式标签可以进入 v-html。 */
 export function useMarkdown() {
-  // Each card reads text, attachments and HTML from the same source. Keep only
-  // that composable's latest result: no shared post cache or retained DOM nodes.
-  let lastSource
-  let lastContent
-  let lastRenderedHtml = null
+  // Lists reuse one renderer for many messages. Cache only this instance's safe
+  // strings and metadata, never DOM nodes or a shared post cache.
+  const cache = createBoundedCache({ maxEntries: 64, maxWeight: 256 * 1024 })
+  function retain(source, entry) {
+    const weight = source.length + entry.text.length + entry.images.reduce((size, url) => size + url.length, 0) +
+      (entry.html?.length || 0) + (entry.plain?.length || 0)
+    cache.set(source, entry, weight)
+  }
   function getContent(content) {
     const source = asText(content)
-    if (source !== lastSource) {
-      lastContent = splitPostContent(source)
-      lastSource = source
-      lastRenderedHtml = null
+    let entry = cache.get(source)
+    if (!entry) {
+      const { text, images } = splitPostContent(source)
+      entry = { text: text.trim() ? text.trimEnd() : '', images, html: null, plain: null }
+      retain(source, entry)
     }
-    return lastContent
+    return entry
   }
 
   function getTextContent(content) {
-    const { text } = getContent(content)
-    return text.trim() ? text.trimEnd() : ''
+    return getContent(content).text
   }
 
   function getPostImages(content) {
@@ -143,9 +147,12 @@ export function useMarkdown() {
   }
 
   function renderMarkdown(content) {
-    const text = getTextContent(content)
-    if (lastRenderedHtml === null) lastRenderedHtml = markdownBody(text).innerHTML
-    return lastRenderedHtml
+    const entry = getContent(content)
+    if (entry.html === null) {
+      entry.html = markdownBody(entry.text).innerHTML
+      retain(asText(content), entry)
+    }
+    return entry.html
   }
 
   function renderPlainText(content) {
@@ -155,12 +162,19 @@ export function useMarkdown() {
   function truncateText(text, len = 30, isMarkdown = true) {
     let plain = asText(text)
     if (isMarkdown) {
-      const body = markdownBody(getTextContent(text))
-      for (const image of body.querySelectorAll('img')) image.replaceWith(image.getAttribute('alt') || '')
-      for (const br of body.querySelectorAll('br')) br.replaceWith('\n')
-      for (const block of body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, pre, blockquote, li, tr')) block.append('\n')
-      for (const cell of body.querySelectorAll('th, td')) cell.append(' ')
-      plain = body.textContent
+      const entry = getContent(text)
+      if (entry.plain === null) {
+        const body = markdownBody(entry.text)
+        // Capture safe HTML before modifying this temporary DOM for its summary.
+        if (entry.html === null) entry.html = body.innerHTML
+        for (const image of body.querySelectorAll('img')) image.replaceWith(image.getAttribute('alt') || '')
+        for (const br of body.querySelectorAll('br')) br.replaceWith('\n')
+        for (const block of body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, pre, blockquote, li, tr')) block.append('\n')
+        for (const cell of body.querySelectorAll('th, td')) cell.append(' ')
+        entry.plain = body.textContent.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim()
+        retain(asText(text), entry)
+      }
+      plain = entry.plain
     }
     plain = plain.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim()
     const chars = Array.from(plain)

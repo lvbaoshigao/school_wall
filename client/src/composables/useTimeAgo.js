@@ -3,6 +3,7 @@
  * 统一各组件中重复的 timeAgo 逻辑
  */
 import { useSettingsStore } from '../stores/settings'
+import { createBoundedCache } from '../utils/boundedCache.js'
 
 function parseDate(value) {
   if (value == null || value === '' || !['string', 'number'].includes(typeof value) && !(value instanceof Date)) return null
@@ -16,11 +17,27 @@ export function useTimeAgo() {
   let settings = null
   try { settings = useSettingsStore() } catch {}
 
+  // Keep parsing local timestamps on demand: their meaning changes with the
+  // system timezone, and Date objects supplied by callers can also be mutated.
+  const formattedDates = createBoundedCache({ maxEntries: 128, maxWeight: 16 * 1024 })
+  function formatDate(date, full = false) {
+    // Offset is read for this instant on every call, preserving system timezone
+    // changes and historical/DST offsets without retaining an Intl formatter.
+    const key = [full ? 'full' : 'short', date.getTime(), date.getTimezoneOffset()].join(':')
+    let result = formattedDates.get(key)
+    if (result === undefined) {
+      result = full ? date.toLocaleString('zh-CN') :
+        date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      formattedDates.set(key, result, key.length + result.length)
+    }
+    return result
+  }
+
   function timeAgo(date) {
     const d = parseDate(date)
     if (!d) return ''
     if (settings?.prefs?.time_format === 'absolute') {
-      return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      return formatDate(d)
     }
     const now = Date.now()
     const diff = now - d.getTime()
@@ -39,7 +56,7 @@ export function useTimeAgo() {
   function fullTime(date) {
     const d = parseDate(date)
     if (!d) return ''
-    return d.toLocaleString('zh-CN')
+    return formatDate(d, true)
   }
 
   return { timeAgo, fullTime }

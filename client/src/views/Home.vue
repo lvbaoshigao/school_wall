@@ -26,6 +26,7 @@ const sortMode = ref(settingsStore.prefs.feed_sort) // 'latest' | 'hot'
 // 用户手动切过分类/排序后，就不再被后到的偏好覆盖
 let touchedByUser = false
 const loading = ref(true)
+const refreshing = ref(false)
 const loadError = ref('')
 const requestedPage = ref(1)
 let postsRequest = 0
@@ -54,7 +55,9 @@ async function loadPosts(p = 1, category = null, sort = null) {
   postsController = new AbortController()
   const wallId = wallStore.currentWallId
   requestedPage.value = Math.max(1, Number(p) || 1)
-  loading.value = true
+  const keepExisting = posts.value.length > 0
+  loading.value = !keepExisting
+  refreshing.value = keepExisting
   loadError.value = ''
   try {
     const sm = sort || sortMode.value
@@ -83,8 +86,16 @@ async function loadPosts(p = 1, category = null, sort = null) {
     if (disposed || request !== postsRequest || wallId !== wallStore.currentWallId || e.code === 'ERR_CANCELED') return
     loadError.value = '帖子加载失败，请检查网络后重试'
   } finally {
-    if (request === postsRequest && !disposed) loading.value = false
+    if (request === postsRequest && !disposed) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
+}
+
+function refreshPosts() {
+  if (loading.value || refreshing.value) return
+  loadPosts(page.value)
 }
 
 function switchCategory(cat) {
@@ -121,6 +132,10 @@ function onPostDeleted(id) {
 
 
 const totalPages = computed(() => Math.ceil(total.value / limit))
+const feedLabel = computed(() => {
+  if (sortMode.value === 'hot') return '热门帖子'
+  return activeCategory.value === '全部' ? '最新动态' : `${activeCategory.value} · 最新`
+})
 
 // ===== 右栏：校园墙介绍 =====
 // store 里的 currentWall 来自 GET /walls 列表，只有 name/description/角色，
@@ -251,11 +266,19 @@ onDeactivated(() => {
       </aside>
 
       <!-- 右侧帖子列表 -->
-      <section class="posts-area" :aria-busy="loading" aria-label="校园帖子">
-        <LoadingState v-if="loading" label="正在加载校园动态…" />
+      <section class="posts-area" :aria-busy="loading || refreshing" aria-label="校园帖子">
+        <div class="glass feed-toolbar">
+          <span class="feed-status text-muted" role="status" aria-live="polite">{{ feedLabel }} · 第 {{ page }} / {{ Math.max(1, totalPages) }} 页 · 已加载 {{ posts.length }} / {{ total }} 条<span v-if="refreshing"> · 正在刷新…</span></span>
+          <button class="btn btn-secondary btn-sm feed-refresh-btn" type="button" :disabled="loading || refreshing" @click="refreshPosts">{{ refreshing ? '刷新中…' : '刷新动态' }}</button>
+        </div>
+        <LoadingState v-if="loading && !posts.length" label="正在加载校园动态…" />
 
-        <ErrorState v-else-if="loadError" role="alert" :title="loadError" @retry="loadPosts(requestedPage)" />
+        <ErrorState v-else-if="loadError && !posts.length" role="alert" :title="loadError" @retry="loadPosts(requestedPage)" />
         <template v-else>
+          <div v-if="loadError" class="feed-inline-error" role="alert">
+            <span>{{ loadError }}</span>
+            <button class="btn btn-secondary btn-sm" type="button" @click="loadPosts(requestedPage)">重试刷新</button>
+          </div>
           <div v-if="posts.length === 0">
             <EmptyState
               icon="file"
@@ -276,9 +299,9 @@ onDeactivated(() => {
           </div>
 
           <div v-if="totalPages > 1" class="pagination">
-            <button class="btn btn-secondary btn-sm" :disabled="page <= 1" @click="loadPosts(page - 1)">上一页</button>
+            <button class="btn btn-secondary btn-sm" :disabled="loading || refreshing || page <= 1" @click="loadPosts(page - 1)">上一页</button>
             <span class="text-muted">{{ page }} / {{ totalPages }}</span>
-            <button class="btn btn-secondary btn-sm" :disabled="page >= totalPages" @click="loadPosts(page + 1)">下一页</button>
+            <button class="btn btn-secondary btn-sm" :disabled="loading || refreshing || page >= totalPages" @click="loadPosts(page + 1)">下一页</button>
           </div>
         </template>
       </section>
@@ -459,6 +482,10 @@ onDeactivated(() => {
 .cat-btn.active { background: transparent; color: var(--text-link); font-weight: 600; }
 .cat-btn.active::before { opacity: 1; }
 .posts-area { flex: 1; min-width: 0; width: 100%; }
+.feed-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; margin-bottom: var(--space-3); padding: 6px 8px 6px 12px; border-radius: var(--radius-pill); background-color: var(--surface-card); background-image: var(--glass-reflection); border: 1px solid var(--border); box-shadow: var(--glass-card-shadow), var(--glass-card-highlight); }
+.feed-status { min-width: 0; color: var(--text-secondary); font-size: var(--font-xs); overflow-wrap: anywhere; }
+.feed-refresh-btn { flex-shrink: 0; background: var(--surface-card); border-color: var(--border-strong); }
+.feed-inline-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--danger-border, var(--border-strong)); border-radius: var(--radius-md); color: var(--danger-light); font-size: var(--font-sm); }
 
 /* 右栏：校园墙介绍 + 话题热榜。与左分类栏一样 sticky，跟随滚动停在顶栏下方 */
 .wall-sidebar {

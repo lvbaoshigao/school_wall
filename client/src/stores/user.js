@@ -3,6 +3,17 @@ import { ref, computed, onScopeDispose } from 'vue'
 import api, { getSessionToken, setSessionToken, subscribeSessionChange, getApiErrorMessage, clearSessionCookie } from '../api'
 import { postDrafts } from '../utils/postDrafts.js'
 
+function clearSessionSearchHistory() {
+  try {
+    const storage = globalThis.sessionStorage
+    if (!storage) return
+    for (let index = storage.length - 1; index >= 0; index--) {
+      const key = storage.key(index)
+      if (key?.startsWith('school-wall:search-history:')) storage.removeItem(key)
+    }
+  } catch { /* Blocked storage must never interrupt logout or account switching. */ }
+}
+
 export const useUserStore = defineStore('user', () => {
   const token = ref(getSessionToken())
   const user = ref(null)
@@ -18,6 +29,7 @@ export const useUserStore = defineStore('user', () => {
   onScopeDispose(subscribeSessionChange(event => {
     token.value = event.token
     if (event.resetContext) {
+      clearSessionSearchHistory()
       authRequest++
       if (user.value?.id) postDrafts.clearUser(user.value.id)
       else postDrafts.clearAll() // 刷新恢复身份前退出时也清除本标签页的残留草稿。

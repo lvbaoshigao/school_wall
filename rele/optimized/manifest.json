@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "transform": {
+    "version": 1,
+    "format": "webp",
+    "bounds": 1920,
+    "quality": 82
+  },
+  "images": {
+    "1.jpg": {
+      "source_sha256": "67252ae4407d67176234aa15223bddf91a40bb0f385c206c8e6bbb28db9622da",
+      "file": "local-4bd77e730a88cd1c24dbd6258b8b9af39798f54600bccd41f3564299106cd015.webp",
+      "bytes": 169142,
+      "width": 1920,
+      "height": 1080
+    },
+    "2.jpg": {
+      "source_sha256": "f78e8605a95fd34cf6065696bbeb05d5bfbd85b6f83d46a57431da6f057c34cf",
+      "file": "local-9963a634ad82915af6cd7a2804d5034410f48e9288515df5ba411cc1885052d4.webp",
+      "bytes": 271042,
+      "width": 1920,
+      "height": 1080
+    },
+    "3.jpg": {
+      "source_sha256": "ca95228ae07bd0449d737a9f0184e1ec4bf582b440398f52ee5be5a35f1f7eb7",
+      "file": "local-58e10bc9eebd6f3ccf7a6362898ecb5cc0718b0997e74fd60d18a871280bb8dd.webp",
+      "bytes": 142204,
+      "width": 1920,
+      "height": 1080
+    },
+    "4.png": {
+      "source_sha256": "8d70203ea119027924aba7a93f0f1348470920faf11034c374c56e3196b72449",
+      "file": "local-d12126430b8035b33153297c2397e8282c5c7d0186e8948ef4f5daaed87a2207.webp",
+      "bytes": 149386,
+      "width": 1920,
+      "height": 1080
+    }
+  }
+}

@@ -53,6 +53,31 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+  scrollBehavior(to, from, savedPosition) {
+    // Back/forward returns to the reading position of the cached feed.
+    if (savedPosition) return { ...savedPosition, behavior: 'instant' }
+    // Query changes drive filters and search; they should not jump the page.
+    if (to.path === from.path) return false
+    return { left: 0, top: 0, behavior: 'instant' }
+  },
+})
+
+const routeTitles = {
+  Home: '校园动态', Login: '登录', Register: '注册', WallSelect: '我的校园墙',
+  WallManagement: '集中管理校园墙', Profile: '个人资料', Bookmarks: '我的收藏',
+  Settings: '设置', Search: '搜索', Banned: '账号状态', ProfileView: '用户主页',
+  Chat: '聊天', FriendSearch: '查找好友', FriendDiscover: '发现好友', ChatRoom: '私信',
+  CreatePost: '发布动态', PostDetail: '动态详情', Inbox: '收件箱',
+  WriteConfession: '写表白信', ConfessionStats: '统计信息', Votes: '校园投票',
+  CreateVote: '发起投票', VoteDetail: '投票详情', WallManage: '校园墙管理',
+  Admin: '管理后台', HelpCounseling: '倾诉', ReportForm: '安全举报',
+  ReportStatus: '举报进度', BugReport: '问题反馈', TreeHoleChat: '树洞对话',
+  TreeHoleConversations: '树洞会话',
+}
+router.afterEach((to, from, failure) => {
+  if (failure) return
+  const title = routeTitles[to.name]
+  document.title = title ? `${title} · 校园墙` : '校园墙'
 })
 
 router.beforeEach(async (to, from, next) => {

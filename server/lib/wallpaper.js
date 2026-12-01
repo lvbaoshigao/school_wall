@@ -11,6 +11,9 @@ const BING_ORIGIN = 'https://www.bing.com';
 const ARCHIVE_URL = BING_ORIGIN + '/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN';
 const ASSET_NAME = /^[a-f0-9]{64}\.jpg$/;
 const LOCAL_IMAGE = /\.(jpe?g|png|gif|webp|bmp)$/i;
+const OPTIMIZED_IMAGE = /^local-[a-f0-9]{64}\.webp$/;
+const MAX_LOCAL_BYTES = 32 * 1024 * 1024;
+const fingerprint = stat => [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
 
 // Upstream failures (network, response validation, or an invalid remote image)
 // may use the local fallback. Filesystem and application failures must surface
@@ -63,6 +66,8 @@ function createWallpaperService({
   const metadataPath = path.join(cacheDir, 'metadata.json');
   let initialized, initializeRetryAt = 0, metadata = null, metadataPending = null, metadataRetryAt = 0;
   let localFiles = [], localReadAt = -Infinity, localPending = null;
+  let localManifest;
+  const localFingerprints = new Map(), derivativeFingerprints = new Map();
   let pruneQueue = Promise.resolve();
   const downloads = new Map(), imageRetryAt = new Map();
   const verifiedImages = new Map();
@@ -309,6 +314,58 @@ function createWallpaperService({
     finally { downloads.delete(file); }
   }
 
+  // Offline derivatives are optional. Verify bytes only when a file revision
+  // changes; requests never decode or re-encode an image with sharp.
+  async function localDigest(file, cache, source) {
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_LOCAL_BYTES) return null;
+    const revision = fingerprint(stat);
+    const cached = cache.get(source);
+    if (cached?.file === file && cached.revision === revision) return cached.digest;
+    const digest = (async () => {
+      const bytes = await fs.readFile(file);
+      if (fingerprint(await fs.lstat(file)) !== revision) return null;
+      return crypto.createHash('sha256').update(bytes).digest('hex');
+    })();
+    const entry = { file, revision, digest };
+    // One source and one derivative record per current local source, even
+    // across repeated replacements; removed sources are pruned on directory refresh.
+    cache.set(source, entry);
+    try { return await digest; }
+    catch (error) { if (cache.get(source) === entry) cache.delete(source); throw error; }
+  }
+
+  async function optimizedLocalFile(source) {
+    try {
+      const directory = path.join(localDir, 'optimized');
+      if (!(await fs.lstat(directory)).isDirectory()) return null;
+      const manifestPath = path.join(directory, 'manifest.json');
+      const stat = await fs.lstat(manifestPath);
+      if (!stat.isFile() || stat.size > 256 * 1024) return null;
+      const revision = fingerprint(stat);
+      if (localManifest?.revision !== revision) {
+        const document = (async () => {
+          const parsed = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+          if (fingerprint(await fs.lstat(manifestPath)) !== revision || parsed?.version !== 1 ||
+              !parsed.images || typeof parsed.images !== 'object' || Array.isArray(parsed.images)) return null;
+          return parsed;
+        })();
+        localManifest = { revision, document };
+      }
+      const manifest = await localManifest.document;
+      const image = manifest && Object.hasOwn(manifest.images, source) ? manifest.images[source] : null;
+      if (!image || typeof image.source_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(image.source_sha256) ||
+          typeof image.file !== 'string' || !OPTIMIZED_IMAGE.test(image.file)) return null;
+      if (await localDigest(path.join(localDir, source), localFingerprints, source) !== image.source_sha256) return null;
+      const derivative = path.join(directory, image.file);
+      if (await localDigest(derivative, derivativeFingerprints, source) !== image.file.slice(6, -5)) return null;
+      return '/rele/optimized/' + image.file;
+    } catch {
+      // Missing/corrupt manifests or derivatives must retain the original URL.
+      return null;
+    }
+  }
+
   async function selectLocal(idx, fallback) {
     if (now() - localReadAt >= 60000) {
       if (!localPending) localPending = (async () => {
@@ -320,6 +377,10 @@ function createWallpaperService({
           if (!isMissingPath(error)) throw error;
           localFiles = [];
         } finally {
+          const current = new Set(localFiles);
+          for (const cache of [localFingerprints, derivativeFingerprints]) {
+            for (const source of cache.keys()) if (!current.has(source)) cache.delete(source);
+          }
           localReadAt = now(); localPending = null;
         }
       })();
@@ -328,7 +389,8 @@ function createWallpaperService({
     if (!localFiles.length) return { file: null, url: null, total: 0, idx: 0, source: 'local', fallback };
     const selected = idx === null ? Math.floor(Math.random() * localFiles.length) : idx % localFiles.length;
     const file = localFiles[selected];
-    return { file, url: '/rele/' + encodeURIComponent(file), total: localFiles.length, idx: selected, source: 'local', fallback };
+    const url = await optimizedLocalFile(file) || '/rele/' + encodeURIComponent(file);
+    return { file, url, total: localFiles.length, idx: selected, source: 'local', fallback };
   }
 
   async function select(query = {}) {
@@ -362,6 +424,12 @@ function createWallpaperService({
 
 function createWallpaperRouter(options) {
   const service = createWallpaperService(options), router = express.Router();
+  router.use('/rele/optimized', (req, res, next) => {
+    if (!OPTIMIZED_IMAGE.test(req.path.slice(1))) return res.sendStatus(404);
+    next();
+  }, express.static(path.join(service.localDir, 'optimized'), {
+    maxAge: '1y', immutable: true, etag: true, lastModified: true, index: false, redirect: false,
+  }));
   router.use('/rele', express.static(service.localDir, { maxAge: '1d', etag: true, lastModified: true, index: false }));
   router.get('/api/wallpaper/image/:file', (req, res, next) => {
     const imagePath = service.imagePath(req.params.file);

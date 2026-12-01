@@ -185,10 +185,12 @@ function cancelWallpaperWork() {
 
 function safeWallpaperUrl(value) {
   if (typeof value !== 'string') throw new Error('Missing wallpaper URL')
+  if (/(?:^|[/\\])(?:\.|%2e){1,2}(?=[/\\?#]|$)/i.test(value)) throw new Error('Invalid wallpaper path')
   const url = new URL(value, window.location.origin)
   if (url.origin !== window.location.origin || url.username || url.password || url.search || url.hash) throw new Error('Invalid wallpaper origin')
   const bing = /^\/api\/wallpaper\/image\/[a-f0-9]{64}\.jpg$/.test(url.pathname)
-  const local = /^\/rele\/[^/]+\.(jpe?g|png|gif|webp|bmp)$/i.test(url.pathname)
+  const local = /^\/rele\/[^/]+\.(jpe?g|png|gif|webp|bmp)$/i.test(url.pathname) ||
+    /^\/rele\/optimized\/local-[a-f0-9]{64}\.webp$/.test(url.pathname)
   const name = decodeURIComponent(url.pathname.split('/').pop())
   if ((!bing && !local) || /[/\\\u0000-\u001f]/.test(name) || name.startsWith('.')) throw new Error('Invalid wallpaper path')
   return url.href

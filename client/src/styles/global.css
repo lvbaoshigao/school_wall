@@ -104,7 +104,7 @@
   --navbar-shell-width: 1180px;
   --navbar-shell-side-gap: 12px;
   --navbar-shell-top-gap: 8px;
-  --navbar-shell-shadow: 0 10px 30px rgba(var(--accent-shadow-rgb), 0.16);
+  --navbar-shell-shadow: 0 8px 24px rgba(var(--accent-shadow-rgb), 0.12), 0 1px 4px rgba(var(--accent-shadow-rgb), 0.06);
   --navbar-shell-highlight: rgba(255, 255, 255, 0.14);
   --navbar-shell-sheen: rgba(255, 255, 255, 0.06);
   --safe-area-top: env(safe-area-inset-top, 0px);
@@ -271,11 +271,12 @@ body {
   --accent-line: color-mix(in srgb, var(--accent-1) 50%, transparent);
   --border-accent: color-mix(in srgb, var(--accent-1) 20%, transparent);
   --glass-reflection:
-    radial-gradient(ellipse at 0% 0%, var(--glass-sheen), transparent 58%),
-    linear-gradient(135deg, transparent 38%, var(--glass-glow) 70%, transparent 100%);
+    radial-gradient(ellipse at 0% 0%, var(--glass-sheen) 0%, transparent 52%),
+    radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--glass-edge) 16%, transparent) 0%, transparent 34%),
+    linear-gradient(140deg, transparent 36%, var(--glass-glow) 54%, transparent 72%);
   --glass-card-shadow: var(--shadow-md);
   --glass-panel-shadow: var(--shadow-lg);
-  --glass-card-depth: inset 0 -1px 0 var(--glass-glow), inset 0 0 24px var(--glass-glow);
+  --glass-card-depth: inset 0 -1px 0 color-mix(in srgb, var(--glass-edge) 24%, transparent);
   --glass-card-highlight: var(--glass-highlight), var(--glass-card-depth);
   --glass-card-hover-shadow: var(--shadow-lg);
 }
@@ -296,7 +297,7 @@ body.light-theme {
   --surface-nav-solid: #fcfbfd;
   --navbar-shell-highlight: rgba(255, 255, 255, 0.84);
   --navbar-shell-sheen: rgba(255, 255, 255, 0.5);
-  --navbar-shell-shadow: 0 10px 28px rgba(29, 30, 38, 0.12);
+  --navbar-shell-shadow: 0 7px 20px rgba(29, 30, 38, 0.08), 0 1px 4px rgba(29, 30, 38, 0.04);
   --page-ambient: #ebeaf0;
   --overlay: rgba(28, 29, 35, 0.52);
   --accent-1: var(--accent-light-mode, #2b6c5e);
@@ -326,36 +327,36 @@ body.light-theme {
 
 /* 默认启用；data 属性尚未初始化时也保持相同外观，避免首屏跳变。 */
 :where(html:not([data-liquid-glass='off'])) body {
-  --surface-card: rgba(18, 24, 34, 0.62);
-  --surface-panel: rgba(24, 30, 40, 0.76);
-  --surface-nav: rgba(18, 24, 34, 0.58);
-  --nav-glass-filter: blur(30px) saturate(165%);
-  --navbar-shell-shadow: 0 10px 32px rgba(4, 9, 18, 0.24), 0 2px 6px rgba(4, 9, 18, 0.12);
-  --glass-filter: blur(26px) saturate(160%);
-  --glass-strong-filter: blur(34px) saturate(165%);
-  --glass-mobile-filter: blur(16px) saturate(145%);
-  --glass-mobile-strong-filter: blur(20px) saturate(150%);
-  --glass-edge: rgba(255, 255, 255, 0.3);
-  --glass-sheen: rgba(255, 255, 255, 0.085);
-  --glass-glow: rgba(190, 218, 255, 0.045);
+  --surface-card: rgba(21, 28, 39, 0.70);
+  --surface-panel: rgba(25, 33, 46, 0.82);
+  --surface-nav: rgba(18, 24, 35, 0.70);
+  --nav-glass-filter: blur(22px) saturate(150%);
+  --navbar-shell-shadow: 0 8px 22px rgba(4, 9, 18, 0.18), 0 2px 5px rgba(4, 9, 18, 0.08);
+  --glass-filter: blur(18px) saturate(145%);
+  --glass-strong-filter: blur(24px) saturate(150%);
+  --glass-mobile-filter: blur(11px) saturate(130%);
+  --glass-mobile-strong-filter: blur(14px) saturate(135%);
+  --glass-edge: rgba(227, 239, 255, 0.48);
+  --glass-sheen: rgba(255, 255, 255, 0.12);
+  --glass-glow: rgba(180, 212, 255, 0.07);
   --glass-rim-opacity: 1;
-  --glass-card-shadow: 0 10px 32px rgba(4, 9, 18, 0.24), 0 2px 6px rgba(4, 9, 18, 0.12);
-  --glass-panel-shadow: 0 18px 52px rgba(4, 9, 18, 0.32), 0 4px 12px rgba(4, 9, 18, 0.16);
-  --glass-card-hover-shadow: 0 14px 38px rgba(4, 9, 18, 0.3), 0 3px 8px rgba(4, 9, 18, 0.16);
+  --glass-card-shadow: 0 6px 20px rgba(4, 9, 18, 0.18), 0 1px 3px rgba(4, 9, 18, 0.1);
+  --glass-panel-shadow: 0 14px 36px rgba(4, 9, 18, 0.24), 0 3px 9px rgba(4, 9, 18, 0.1);
+  --glass-card-hover-shadow: 0 10px 26px rgba(4, 9, 18, 0.22), 0 2px 5px rgba(4, 9, 18, 0.1);
 }
 :where(html:not([data-liquid-glass='off'])) body.light-theme {
-  --surface-card: rgba(255, 255, 255, 0.6);
-  --surface-panel: rgba(255, 255, 255, 0.76);
-  --surface-nav: rgba(255, 255, 255, 0.6);
-  --navbar-shell-shadow: 0 10px 30px rgba(25, 38, 58, 0.12), 0 2px 6px rgba(25, 38, 58, 0.06);
-  --glass-edge: rgba(255, 255, 255, 0.95);
-  --glass-sheen: rgba(255, 255, 255, 0.42);
-  --glass-glow: rgba(255, 255, 255, 0.14);
+  --surface-card: rgba(255, 255, 255, 0.68);
+  --surface-panel: rgba(255, 255, 255, 0.82);
+  --surface-nav: rgba(255, 255, 255, 0.76);
+  --navbar-shell-shadow: 0 7px 20px rgba(25, 38, 58, 0.08), 0 1px 4px rgba(25, 38, 58, 0.04);
+  --glass-edge: rgba(255, 255, 255, 0.94);
+  --glass-sheen: rgba(255, 255, 255, 0.34);
+  --glass-glow: rgba(190, 205, 230, 0.08);
   --text-secondary: #424550;
   --text-muted: #4c4f5d;
-  --glass-card-shadow: 0 10px 30px rgba(25, 38, 58, 0.12), 0 2px 6px rgba(25, 38, 58, 0.06);
-  --glass-panel-shadow: 0 18px 48px rgba(25, 38, 58, 0.17), 0 4px 12px rgba(25, 38, 58, 0.08);
-  --glass-card-hover-shadow: 0 14px 38px rgba(25, 38, 58, 0.17), 0 3px 8px rgba(25, 38, 58, 0.08);
+  --glass-card-shadow: 0 6px 18px rgba(25, 38, 58, 0.09), 0 1px 3px rgba(25, 38, 58, 0.04);
+  --glass-panel-shadow: 0 14px 34px rgba(25, 38, 58, 0.14), 0 3px 8px rgba(25, 38, 58, 0.06);
+  --glass-card-hover-shadow: 0 9px 24px rgba(25, 38, 58, 0.12), 0 2px 5px rgba(25, 38, 58, 0.05);
 }
 html[data-liquid-glass='off'] body {
   --navbar-shell-highlight: transparent;
@@ -466,7 +467,8 @@ html[data-app-layout='conversation'] .back-to-top { display: none; }
     inset: 0;
     padding: 1px;
     border-radius: inherit;
-    background: linear-gradient(145deg, var(--glass-edge), transparent 32%, var(--glass-glow) 50%, transparent 68%, var(--glass-edge));
+    background: linear-gradient(135deg, var(--glass-edge), transparent 24%, transparent 58%, var(--glass-glow) 76%, color-mix(in srgb, var(--glass-edge) 72%, transparent)),
+      linear-gradient(45deg, transparent 42%, color-mix(in srgb, var(--glass-edge) 32%, transparent) 58%, transparent 76%);
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
@@ -496,9 +498,9 @@ html[data-app-layout='conversation'] .back-to-top { display: none; }
   --surface-nav: color-mix(in srgb, var(--surface-nav-solid) 90%, transparent);
   --glass-filter: none;
   --glass-mobile-filter: none;
-  --glass-strong-filter: blur(8px) saturate(120%);
-  --glass-mobile-strong-filter: blur(8px) saturate(120%);
-  --nav-glass-filter: blur(8px) saturate(120%);
+  --glass-strong-filter: none;
+  --glass-mobile-strong-filter: none;
+  --nav-glass-filter: none;
   --glass-reflection: none;
   --glass-rim-opacity: 0.5;
   --glass-card-shadow: var(--shadow-sm);
@@ -1241,4 +1243,55 @@ html[data-reduce-motion='on'] :is(.btn, .post-card .post-actions .action-btn):is
 /* 极窄屏（<=360px）：再压一档留白，避免内容被挤到只剩一两列 */
 @media (max-width: 360px) {
   .post-card { padding: var(--space-3); }
+}
+
+/* ----- 液态玻璃细节：静态折射、短时反馈；不常驻提升图层或滤镜 ----- */
+.main-content :is(.post-card, .user-card, .vote-card, .msg-card.clickable, .wall-card, .conversation-row).glass {
+  transition: transform var(--motion-fast) var(--ease), box-shadow var(--motion-panel) var(--ease), border-color var(--motion-fast) var(--ease);
+}
+.main-content :is(.post-card, .user-card, .vote-card, .msg-card.clickable, .wall-card, .conversation-row).glass:focus-visible {
+  border-color: color-mix(in srgb, var(--accent-1) 46%, var(--border-strong));
+  box-shadow: var(--glass-card-hover-shadow), var(--glass-card-highlight);
+}
+@media (hover: hover) and (pointer: fine) {
+  html:not([data-performance='lite']) .main-content :is(.post-card, .user-card, .vote-card, .msg-card.clickable, .wall-card, .conversation-row).glass:hover {
+    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--accent-1) 36%, var(--border-strong));
+    box-shadow: var(--glass-card-hover-shadow), var(--glass-card-highlight);
+  }
+}
+
+.btn:active:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.14);
+}
+.btn-primary:active:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']),
+.btn-danger:active:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']),
+.btn-success:active:not(:disabled):not([aria-disabled='true']):not([aria-busy='true']) {
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.2);
+}
+
+/* 页面根节点只淡入一次；对话框不做 backdrop 动画或持续模糊。 */
+.main-content > :not(.wallpaper-notice) {
+  animation: pageSurfaceIn 220ms var(--ease) both;
+}
+@keyframes pageSurfaceIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.glass-strong[role='dialog']:not(.confirm-modal) {
+  animation: dialogSurfaceIn var(--motion-panel) var(--ease) both;
+}
+@keyframes dialogSurfaceIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 流畅模式：用不透明面板替代所有 backdrop blur，并跳过装饰性入场/抬升。 */
+html[data-performance='lite'] .main-content > :not(.wallpaper-notice),
+html[data-performance='lite'] .glass-strong[role='dialog']:not(.confirm-modal) {
+  animation: none !important;
+}
+html[data-performance='lite'] .main-content :is(.post-card, .user-card, .vote-card, .msg-card.clickable, .wall-card, .conversation-row).glass {
+  transform: none !important;
+  transition-property: background-color, border-color, color, opacity;
 }
