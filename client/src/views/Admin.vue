@@ -38,10 +38,7 @@ const canHere = (perm) => wallStore.canHere(perm)
 
 const currentWall = computed(() => wallStore.currentWall)
 // 社区管理区：持有任一全局管理能力即可进入
-const hasGlobalPanel = computed(() => !props.wallMode && (
-  can('global.moderate') || can('global.dashboard') || can('global.user.manage') || can('global.report.handle') ||
-  can('global.wall.approve') || can('global.wall.manage') || can('global.bug.handle') ||
-  can('global.permission.manage') || can('global.db.manage') || can('global.announcement')))
+const hasGlobalPanel = computed(() => !props.wallMode && userStore.canAccessAdmin)
 // 本墙管理区：在当前墙持有任一管理能力即可
 const hasWallContext = computed(() => !!wallStore.currentWallId && (
   (props.wallMode && !!currentWall.value) || canHere('wall.stats.view') || canHere('wall.member.view') || canHere('wall.announcement') ||
@@ -794,128 +791,154 @@ async function doReviewUserReport() {
 // 免得白名单和这里的键各写一份、以后加面板时漏改。
 
 // ===== 权限编辑 =====
-//
-// 名号（角色）只带出一组默认权限，这里可以在其上逐条加减：
-//   继承   —— 跟着名号走，不写任何覆盖
-//   强制授予 —— 写一条 grant
-//   强制拒绝 —— 写一条 deny
-// 保存时只提交与「继承」不同的项，因此以后调整名号的默认集会自动对所有人生效。
 const showPerms = ref(false)
-useFocusTrap(() => showPerms.value, permissionsModal, () => { showPerms.value = false })
+useFocusTrap(() => showPerms.value, permissionsModal, closePerms)
 const permUser = ref(null)
-const permCatalog = ref(null)       // { permissions, globalRolePerms, wallRolePerms }
-const permScope = ref(0)            // 0 = 全局；>0 = 指定墙
-const permData = ref(null)          // { effective, inherited, overrides, wall_role }
-const permChoice = ref({})          // perm -> 'inherit' | 'grant' | 'deny'
+const permCatalog = ref(null)
+const permScope = ref(0) // 0 = 全局；>0 = 指定墙
+const permData = ref(null)
+const permChoice = ref({})
 const permLoading = ref(false)
 const permSaving = ref(false)
-
+const permError = ref('')
+const permNotice = ref('')
 const permFilter = ref('')
-const permOnlyChanged = ref(false)
-const permExpanded = ref({})       // group -> 是否展开，默认全收起
+const permOnlyOverrides = ref(false)
+const permExpanded = ref({})
+const permRiskLabel = risk => ({ low: '低风险', medium: '中风险', high: '高风险', critical: '关键权限' })[risk] || ''
+const permTarget = computed(() => permData.value?.user || permUser.value)
+const permScopeLabel = computed(() => permScope.value === 0 ? '全局 · 所有校园墙' :
+  wallStore.myWalls.find(wall => Number(wall.id) === permScope.value)?.name || '指定校园墙')
 
-// 当前作用域下应当出现的全部权限（不受搜索/筛选影响）。
-// 保存时必须用这个而不是过滤后的列表 —— 否则筛选状态下点保存，
-// 被隐藏但已经改过的项不会被提交，用户会以为改了其实没改。
-const permsInScope = computed(() => {
-  const cat = permCatalog.value?.permissions || {}
-  return Object.entries(cat)
-    .filter(([, meta]) => permScope.value === 0 || meta.scope === 'wall')
-    .map(([key, meta]) => ({ key, ...meta }))
-})
-
-const changedCount = computed(() =>
-  permsInScope.value.filter(i => choiceOf(i.key) !== 'inherit').length)
-
-// 分组 + 搜索 + 「只看已修改」筛选后的展示结构
+// 保存始终提交完整作用域，不受搜索、分组或筛选影响。
+const permsInScope = computed(() => Object.entries(permCatalog.value?.permissions || {})
+  .filter(([, meta]) => permScope.value === 0 || meta.scope === 'wall')
+  .map(([key, meta]) => ({ key, ...meta })))
+const savedPermChoices = computed(() => Object.fromEntries((permData.value?.overrides || [])
+  .filter(item => item.effect === 'grant' || item.effect === 'deny')
+  .map(item => [item.perm, item.effect])))
+const choiceOf = perm => permChoice.value[perm] || 'inherit'
+const isPermPending = perm => choiceOf(perm) !== (savedPermChoices.value[perm] || 'inherit')
+const overrideCount = computed(() => permsInScope.value.filter(item => choiceOf(item.key) !== 'inherit').length)
+const pendingPermCount = computed(() => permsInScope.value.filter(item => isPermPending(item.key)).length)
+const permCounts = computed(() => ({
+  effective: permsInScope.value.filter(item => permData.value?.effective?.includes(item.key)).length,
+  inherited: permsInScope.value.filter(item => permData.value?.inherited?.includes(item.key)).length,
+  grant: permsInScope.value.filter(item => choiceOf(item.key) === 'grant').length,
+  deny: permsInScope.value.filter(item => choiceOf(item.key) === 'deny').length,
+}))
 const permGroups = computed(() => {
   const kw = permFilter.value.trim().toLowerCase()
-  const map = new Map()
+  const groups = new Map()
   for (const item of permsInScope.value) {
-    const changed = choiceOf(item.key) !== 'inherit'
-    if (permOnlyChanged.value && !changed) continue
-    if (kw && !item.label.toLowerCase().includes(kw) && !item.key.toLowerCase().includes(kw)) continue
-    if (!map.has(item.group)) map.set(item.group, { name: item.group, items: [], changed: 0 })
-    const g = map.get(item.group)
-    g.items.push(item)
-    if (changed) g.changed++
+    const overridden = choiceOf(item.key) !== 'inherit'
+    // 包含撤销覆盖的待保存项，避免它在筛选状态下突然消失。
+    if (permOnlyOverrides.value && !overridden && !isPermPending(item.key)) continue
+    if (kw && ![item.label, item.key, item.group, item.description].some(value => String(value || '').toLowerCase().includes(kw))) continue
+    if (!groups.has(item.group)) groups.set(item.group, { name: item.group, id: 'perm-group-' + groups.size, items: [], overrides: 0, pending: 0 })
+    const group = groups.get(item.group)
+    group.items.push(item)
+    if (overridden) group.overrides++
+    if (isPermPending(item.key)) group.pending++
   }
-  return [...map.values()]
+  return [...groups.values()]
 })
+const visiblePermCount = computed(() => permGroups.value.reduce((count, group) => count + group.items.length, 0))
+const toggleGroup = name => { permExpanded.value = { ...permExpanded.value, [name]: !isGroupOpen(name) } }
+const isGroupOpen = name => permExpanded.value[name] ?? (!!permFilter.value.trim() || permOnlyOverrides.value)
+watch([permFilter, permOnlyOverrides], () => { permExpanded.value = {} })
+watch(showPerms, open => { if (!open) { permLoadVersion++; permLoading.value = false } })
+watch([() => userStore.sessionRevision, () => can('global.permission.manage')], () => { showPerms.value = false })
 
-const toggleGroup = (name) => { permExpanded.value = { ...permExpanded.value, [name]: !permExpanded.value[name] } }
-// 搜索/只看已修改时自动展开，否则筛出来的东西藏在收起的分组里等于没筛
-const isGroupOpen = (name) => !!permExpanded.value[name] || !!permFilter.value.trim() || permOnlyChanged.value
-
-function resetAllPerms() {
-  permChoice.value = {}
+function closePerms() {
+  if (!permSaving.value) showPerms.value = false
 }
+function resetAllPerms() {
+  if (!permSaving.value && permData.value) { permChoice.value = {}; permNotice.value = '' }
+}
+function undoPermChanges() {
+  permChoice.value = { ...savedPermChoices.value }
+  permNotice.value = ''
+}
+const isInherited = perm => !!permData.value?.inherited?.includes(perm)
+const isSavedEffective = perm => !!permData.value?.effective?.includes(perm)
 
-// 某条权限在「不加任何覆盖」时是否成立 —— 用来给「继承」标注实际效果
-const isInherited = (perm) => !!permData.value?.inherited?.includes(perm)
-
-async function openPerms(u) {
-  permUser.value = u
+function openPerms(user) {
+  if (!can('global.permission.manage') || permSaving.value) return
+  permUser.value = user
   permScope.value = 0
   permFilter.value = ''
-  permOnlyChanged.value = false
+  permOnlyOverrides.value = false
   permExpanded.value = {}
+  permNotice.value = ''
   showPerms.value = true
-  if (!permCatalog.value) {
-    try { permCatalog.value = (await api.get('/permissions/catalog')).data } catch { toast.error('加载权限目录失败') }
-  }
-  await loadPermData()
+  loadPermData()
 }
 
 async function loadPermData() {
-  if (!permUser.value) return
+  if (!permUser.value || !showPerms.value) return
   const version = ++permLoadVersion
   const userId = permUser.value.id
   const scope = permScope.value
+  const session = userStore.sessionRevision
+  const isCurrent = () => !disposed && showPerms.value && version === permLoadVersion &&
+    session === userStore.sessionRevision && userId === permUser.value?.id && scope === permScope.value
   permLoading.value = true
   permData.value = null
+  permChoice.value = {}
+  permError.value = ''
+  permNotice.value = ''
   try {
-    const res = await api.get(`/permissions/user/${userId}`, { params: { wall_id: scope } })
-    if (disposed || version !== permLoadVersion) return
-    permData.value = res.data
-    // 用已有的覆盖项还原三态，其余为「继承」
-    const choice = {}
-    for (const o of res.data.overrides || []) choice[o.perm] = o.effect
-    permChoice.value = choice
-  } catch (e) {
-    if (disposed || version !== permLoadVersion) return
-    toast.error(e.response?.data?.error || '加载权限失败')
-    permData.value = null
-  } finally { if (!disposed && version === permLoadVersion) permLoading.value = false }
+    if (!permCatalog.value) {
+      const catalog = await api.get('/permissions/catalog')
+      if (!isCurrent()) return
+      if (!catalog.data?.permissions || typeof catalog.data.permissions !== 'object') throw new Error('权限目录格式无效')
+      permCatalog.value = catalog.data
+    }
+    const { data } = await api.get('/permissions/user/' + userId, { params: { wall_id: scope } })
+    if (!isCurrent()) return
+    if (!Array.isArray(data?.effective) || !Array.isArray(data?.inherited) || !Array.isArray(data?.overrides)) throw new Error('权限数据格式无效')
+    permData.value = data
+    permChoice.value = { ...savedPermChoices.value }
+  } catch (error) {
+    if (!isCurrent()) return
+    permError.value = getApiErrorMessage(error, '加载权限失败，请重试')
+  } finally { if (isCurrent()) permLoading.value = false }
 }
 
 function setPermChoice(perm, value) {
+  if (permSaving.value || permLoading.value || !permData.value) return
   const next = { ...permChoice.value }
   if (value === 'inherit') delete next[perm]
   else next[perm] = value
   permChoice.value = next
+  permError.value = ''
+  permNotice.value = ''
 }
-const choiceOf = (perm) => permChoice.value[perm] || 'inherit'
 
 async function savePerms() {
-  if (!permUser.value || permLoading.value || permSaving.value || !permData.value) return
+  if (!permUser.value || permLoading.value || permSaving.value || !permData.value || !pendingPermCount.value) return
+  const userId = permUser.value.id
+  const scope = permScope.value
+  const session = userStore.sessionRevision
+  const isCurrent = () => !disposed && showPerms.value && session === userStore.sessionRevision &&
+    userId === permUser.value?.id && scope === permScope.value
+  const changes = Object.fromEntries(permsInScope.value.map(item => [item.key, choiceOf(item.key)]))
   permSaving.value = true
+  permError.value = ''
+  permNotice.value = ''
   try {
-    // 提交本作用域下的全部权限：现在选了什么就是什么，
-    // 没选的显式发 'inherit'，这样取消勾选也能把旧覆盖删掉。
-    const changes = {}
-    for (const item of permsInScope.value) changes[item.key] = choiceOf(item.key)
-    const res = await api.put(`/permissions/user/${permUser.value.id}`, { wall_id: permScope.value, changes })
-    if (res.data.rejected?.length) {
-      toast.warning(`${res.data.rejected.length} 条未生效：${res.data.rejected[0].reason}`)
-    } else {
-      toast.success('权限已更新')
-    }
-    // 改的是自己就要刷新本地权限，否则界面还停在旧的可见性上
-    if (permUser.value.id === userStore.user?.id) await userStore.fetchPermissions()
+    const { data } = await api.put('/permissions/user/' + userId, { wall_id: scope, changes })
+    if (!isCurrent()) return
+    const notice = data.rejected?.length ? data.rejected.length + ' 项未生效：' + data.rejected[0].reason : '权限已保存，摘要已更新。'
+    // 保存自己的权限后刷新可见性，服务端始终负责实际授权。
+    if (userId === userStore.user?.id) await userStore.fetchPermissions()
+    if (!isCurrent()) return
     await loadPermData()
-  } catch (e) { toast.error(e.response?.data?.error || '保存失败') }
-  finally { permSaving.value = false }
+    if (isCurrent()) permNotice.value = permData.value ? notice : '保存请求已完成，但摘要暂未刷新，请重新加载以核对结果。'
+  } catch (error) {
+    if (isCurrent()) permError.value = getApiErrorMessage(error, '保存失败，请重试')
+  } finally { if (!disposed) permSaving.value = false }
 }
 
 // ===== 墙资料编辑 =====
@@ -1752,73 +1775,84 @@ onBeforeUnmount(() => {
       </form>
     </div>
     <!-- 用户设置弹窗 -->
-    <!-- 权限编辑：名号带出默认权限，在其上逐条加减 -->
-    <div v-if="!props.wallMode && showPerms" class="modal-overlay" @click.self="showPerms = false">
-      <div ref="permissionsModal" tabindex="-1" class="modal glass-strong perm-modal" role="dialog" aria-modal="true" aria-label="编辑用户权限">
+    <!-- 权限编辑：角色默认、作用域覆盖与待保存调整分别呈现 -->
+    <div v-if="!props.wallMode && showPerms" class="modal-overlay" @click.self="closePerms">
+      <div ref="permissionsModal" tabindex="-1" class="modal glass-strong perm-modal" role="dialog" aria-modal="true" aria-labelledby="perm-title" aria-describedby="perm-help" :aria-busy="permLoading || permSaving">
         <div class="modal-header">
-          <h3>权限 · {{ permUser?.nickname || permUser?.username }}</h3>
-          <button class="close-btn" aria-label="关闭" @click="showPerms = false"><Icon name="close" :size="17" /></button>
+          <div class="perm-heading">
+            <p class="perm-eyebrow">访问控制 · 用户权限</p>
+            <h3 id="perm-title">{{ permTarget?.nickname || permTarget?.username }} 的权限</h3>
+            <p class="perm-account">@{{ permTarget?.username }} · 账号 #{{ permTarget?.id }}</p>
+          </div>
+          <button type="button" class="close-btn" aria-label="关闭权限编辑" :disabled="permSaving" @click="closePerms"><Icon name="close" :size="17" /></button>
         </div>
         <div class="modal-body">
-          <div class="perm-scope-row">
-            <label>
-              作用域：
-              <WallSelect v-model="permScope" :options="[{ value: 0, label: '全局（墙级权限在此授予时对所有墙生效）' }, ...wallStore.myWalls.map(wall => ({ value: Number(wall.id), label: '仅「' + wall.name + '」' }))]" @change="loadPermData" />
-            </label>
-            <span class="text-muted perm-role-hint">
-              名号：{{ globalRoleLabel(permUser?.role) }}
-              <template v-if="permScope > 0 && permData?.wall_role"> · 墙内 {{ wallRoleLabel(permData.wall_role) }}</template>
-              　·　「继承」跟着名号走，括号里是它当前的实际效果
-            </span>
-          </div>
-
-          <div class="perm-toolbar">
-            <input v-model="permFilter" class="perm-search" type="search" placeholder="搜索权限名或 key…" />
-            <label class="perm-toggle">
-              <input type="checkbox" v-model="permOnlyChanged" /> 只看已修改
-            </label>
-            <span class="perm-summary" :class="{ dirty: changedCount > 0 }">
-              {{ changedCount > 0 ? `已改 ${changedCount} 项` : '全部继承' }}
-            </span>
-            <button v-if="changedCount > 0" class="perm-reset" @click="resetAllPerms">全部改回继承</button>
-          </div>
+          <section class="perm-context" aria-label="角色与作用域">
+            <div class="perm-scope-row">
+              <label for="perm-scope">权限作用域</label>
+              <WallSelect id="perm-scope" v-model="permScope" aria-describedby="perm-scope-help" :disabled="permLoading || permSaving || pendingPermCount > 0" :options="[{ value: 0, label: '全局 · 所有校园墙' }, ...wallStore.myWalls.map(wall => ({ value: Number(wall.id), label: '仅「' + wall.name + '」' }))]" @change="loadPermData" />
+            </div>
+            <p id="perm-scope-help" class="perm-help">{{ permScope === 0 ? '全局权限管理全站；墙级权限在此设置时，对所有校园墙生效。' : '仅设置「' + permScopeLabel + '」的墙级权限；单墙覆盖优先于全局覆盖。' }}<span v-if="pendingPermCount"> 请先保存或撤销本次调整，再切换作用域。</span></p>
+            <dl class="perm-roles">
+              <div><dt>全局角色</dt><dd>{{ globalRoleLabel(permTarget?.role) || '未知' }}</dd></div>
+              <div v-if="permScope > 0"><dt>本墙角色</dt><dd>{{ permLoading ? '加载中…' : permData ? wallRoleLabel(permData.wall_role) || '无有效成员角色' : '暂不可用' }}</dd></div>
+            </dl>
+            <p id="perm-help" class="perm-help">角色提供默认权限；继承表示不设置当前作用域覆盖，单墙继承仍可能受全局覆盖影响。实际访问以服务端授权为准。预留项仅保存配置，尚未接入业务守卫。</p>
+          </section>
 
           <LoadingState v-if="permLoading" label="正在加载权限…" :size="28" />
-          <template v-else-if="permData">
-            <p v-if="!permGroups.length" class="text-muted perm-empty">没有匹配的权限</p>
-            <div v-for="g in permGroups" :key="g.name" class="perm-group">
-              <button class="perm-group-head" :aria-expanded="isGroupOpen(g.name)" @click="toggleGroup(g.name)">
-                <Icon class="perm-caret" :class="{ open: isGroupOpen(g.name) }" name="chevron-right" :size="14" />
-                <span class="perm-group-name">{{ g.name }}</span>
-                <span class="perm-group-count">{{ g.items.length }}</span>
-                <span v-if="g.changed" class="perm-group-changed">{{ g.changed }} 项已改</span>
-              </button>
-              <div v-show="isGroupOpen(g.name)" class="perm-group-body">
-                <div v-for="item in g.items" :key="item.key" class="perm-row">
-                  <div class="perm-name">
-                    <span class="perm-label">{{ item.label }}</span>
-                    <code class="perm-key">{{ item.key }}</code>
-                  </div>
-                  <div class="seg" role="group" :aria-label="item.label">
-                    <button type="button" class="seg-btn" :class="{ active: choiceOf(item.key) === 'inherit' }"
-                            @click="setPermChoice(item.key, 'inherit')">
-                      继承<small>{{ isInherited(item.key) ? '有' : '无' }}</small>
-                    </button>
-                    <button type="button" class="seg-btn seg-grant" :class="{ active: choiceOf(item.key) === 'grant' }"
-                            @click="setPermChoice(item.key, 'grant')">授予</button>
-                    <button type="button" class="seg-btn seg-deny" :class="{ active: choiceOf(item.key) === 'deny' }"
-                            @click="setPermChoice(item.key, 'deny')">拒绝</button>
+          <div v-if="permError" class="perm-error" role="alert">
+            <p>{{ permError }}</p>
+            <button v-if="!permData && !permLoading" type="button" class="btn btn-sm btn-secondary" @click="loadPermData">重新加载</button>
+          </div>
+          <p v-if="permNotice" class="perm-notice" role="status">{{ permNotice }}</p>
+          <template v-if="permData && !permLoading">
+            <dl class="perm-metrics" aria-label="当前作用域权限摘要">
+              <div><dt>已保存有效配置</dt><dd>{{ permCounts.effective }}<span> / {{ permsInScope.length }}</span></dd></div>
+              <div><dt>角色默认具备</dt><dd>{{ permCounts.inherited }}</dd></div>
+              <div><dt>当前覆盖选择</dt><dd>{{ overrideCount }}<span> 授予 {{ permCounts.grant }} · 拒绝 {{ permCounts.deny }}</span></dd></div>
+            </dl>
+            <div class="perm-toolbar">
+              <label class="perm-search-field" for="perm-search"><span class="perm-sr-only">搜索权限名称、标识或说明</span><input id="perm-search" v-model="permFilter" class="perm-search" type="search" placeholder="搜索权限名称、标识或说明…" aria-controls="perm-results" /></label>
+              <label class="perm-toggle"><input v-model="permOnlyOverrides" type="checkbox" />只看覆盖与待保存</label>
+              <button v-if="overrideCount" type="button" class="perm-reset" :disabled="permSaving" @click="resetAllPerms">当前范围全部继承</button>
+            </div>
+            <p class="perm-results-count" role="status">显示 {{ visiblePermCount }} / {{ permsInScope.length }} 项权限<span v-if="permFilter || permOnlyOverrides"> · <button type="button" class="perm-clear" @click="permFilter = ''; permOnlyOverrides = false">清除筛选</button></span></p>
+            <div id="perm-results">
+              <p v-if="!permGroups.length" class="text-muted perm-empty">没有匹配的权限，请调整搜索词或清除筛选。</p>
+              <section v-for="g in permGroups" :key="g.name" class="perm-group" :aria-labelledby="g.id + '-heading'">
+                <h4 class="perm-group-title">
+                  <button :id="g.id + '-heading'" type="button" class="perm-group-head" :aria-expanded="isGroupOpen(g.name)" :aria-controls="g.id" @click="toggleGroup(g.name)">
+                    <Icon class="perm-caret" :class="{ open: isGroupOpen(g.name) }" name="chevron-right" :size="14" />
+                    <span class="perm-group-name">{{ g.name }}</span><span class="perm-group-count">{{ g.items.length }} 项</span>
+                    <span v-if="g.pending" class="perm-group-changed">{{ g.pending }} 项待保存</span><span v-else-if="g.overrides" class="perm-group-count">{{ g.overrides }} 项覆盖</span>
+                  </button>
+                </h4>
+                <div :id="g.id" v-show="isGroupOpen(g.name)" class="perm-group-body">
+                  <div v-for="item in g.items" :key="item.key" class="perm-row" :class="{ 'perm-row-pending': isPermPending(item.key) }">
+                    <div class="perm-name">
+                      <div class="perm-label-line"><span class="perm-label">{{ item.label }}</span><span v-if="item.enforcement === 'reserved'" class="perm-badge">预留 · 未接入业务守卫</span><span v-if="permRiskLabel(item.risk)" class="perm-badge" :class="{ 'perm-risk-high': ['high', 'critical'].includes(item.risk) }">{{ permRiskLabel(item.risk) }}</span></div>
+                      <code class="perm-key">{{ item.key }}</code>
+                      <p v-if="item.description" class="perm-description">{{ item.description }}</p>
+                      <p :id="'perm-state-' + item.key" class="perm-state">角色默认：{{ isInherited(item.key) ? '具备' : '不具备' }} · 已保存：{{ isSavedEffective(item.key) ? '有' : '无' }}<strong v-if="isPermPending(item.key)"> · 待保存</strong></p>
+                    </div>
+                    <fieldset class="seg" :disabled="permSaving" :aria-describedby="'perm-state-' + item.key">
+                      <legend class="perm-sr-only">{{ item.label }}：覆盖方式</legend>
+                      <label class="seg-btn" :class="{ active: choiceOf(item.key) === 'inherit' }"><input class="perm-sr-only" type="radio" :name="'perm-choice-' + item.key" value="inherit" :checked="choiceOf(item.key) === 'inherit'" @change="setPermChoice(item.key, 'inherit')" />继承</label>
+                      <label class="seg-btn seg-grant" :class="{ active: choiceOf(item.key) === 'grant' }"><input class="perm-sr-only" type="radio" :name="'perm-choice-' + item.key" value="grant" :checked="choiceOf(item.key) === 'grant'" @change="setPermChoice(item.key, 'grant')" />授予</label>
+                      <label class="seg-btn seg-deny" :class="{ active: choiceOf(item.key) === 'deny' }"><input class="perm-sr-only" type="radio" :name="'perm-choice-' + item.key" value="deny" :checked="choiceOf(item.key) === 'deny'" @change="setPermChoice(item.key, 'deny')" />拒绝</label>
+                    </fieldset>
                   </div>
                 </div>
-              </div>
+              </section>
             </div>
           </template>
         </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" @click="showPerms = false">取消</button>
-          <button class="btn btn-primary" :disabled="permSaving || permLoading" @click="savePerms">
-            <LoadingIndicator v-if="permSaving" :size="18" decorative />{{ permSaving ? '保存中…' : '保存' }}
-          </button>
+        <div class="modal-actions perm-actions">
+          <p class="perm-summary" :class="{ dirty: pendingPermCount > 0 }" role="status">{{ permLoading ? '正在读取当前范围…' : pendingPermCount ? pendingPermCount + ' 项调整待保存' : permData ? '当前没有未保存调整' : '权限数据未就绪' }}</p>
+          <button v-if="pendingPermCount" type="button" class="btn btn-secondary" :disabled="permSaving" @click="undoPermChanges">撤销调整</button>
+          <button type="button" class="btn btn-secondary" :disabled="permSaving" @click="closePerms">关闭</button>
+          <button type="button" class="btn btn-primary" :disabled="permSaving || permLoading || !permData || !pendingPermCount" @click="savePerms"><LoadingIndicator v-if="permSaving" :size="18" decorative />{{ permSaving ? '保存中…' : '保存权限' }}</button>
         </div>
       </div>
     </div>
@@ -2366,99 +2400,91 @@ h2 { font-size: 1.5rem; margin-bottom: 16px; }
 .modal-body { padding: 0; }
 
 /* 权限编辑 */
-.perm-modal { max-width: 820px; width: 94vw; }
-.perm-modal .modal-body { max-height: 68vh; overflow-y: auto; }
-.perm-scope-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-.perm-scope-row .wall-select {
-  padding: 5px 9px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text-primary);
-}
-.perm-role-hint { font-size: 0.75rem; line-height: 1.6; }
-
-/* 工具条：搜索 + 只看已修改 + 计数 + 一键还原 */
-/* 刻意不做 position: sticky —— 弹窗本体是半透明玻璃，且亮暗主题各有一套
-   .glass-strong 覆盖，粘性工具条无论填什么底色都会在某个主题下透出下方内容。
-   分组默认收起后工具条本来就在首屏，不需要跟随滚动。 */
-.perm-toolbar {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 2px 0 10px; margin-bottom: 6px; border-bottom: 1px solid var(--border);
-}
-.perm-search {
-  flex: 1; min-width: 160px; padding: 6px 10px; font-size: 0.8125rem;
-  border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
-  background: var(--bg-input); color: var(--text-primary);
-}
-.perm-toggle { font-size: 0.75rem; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
-.perm-summary { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
-.perm-summary.dirty { color: var(--accent-1); font-weight: 600; }
-.perm-reset {
-  font-size: 0.75rem; padding: 4px 9px; cursor: pointer; white-space: nowrap;
-  border-radius: var(--radius-pill); border: 1px solid var(--border-strong);
-  background: transparent; color: var(--text-secondary);
-}
-.perm-reset:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.modal.perm-modal { display: flex; flex-direction: column; max-width: 900px; width: 94vw; max-height: calc(100dvh - 32px); overflow: hidden; }
+.perm-modal .modal-header, .perm-actions { flex-shrink: 0; }
+.perm-modal .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+.perm-heading { min-width: 0; overflow-wrap: anywhere; }
+.perm-eyebrow { margin: 0 0 5px; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.08em; color: var(--accent-1); }
+.perm-account { margin: 6px 0 0; font-size: 0.75rem; color: var(--text-muted); }
+.perm-context { padding: 14px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); }
+.perm-scope-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.perm-scope-row > label { font-size: 0.8125rem; font-weight: 600; }
+.perm-scope-row .wall-select { min-width: 0; width: 100%; }
+.perm-help { margin: 8px 0 0; font-size: 0.75rem; line-height: 1.7; color: var(--text-secondary); }
+.perm-roles { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--border); }
+.perm-roles > div { display: flex; gap: 8px; font-size: 0.8125rem; }
+.perm-roles dt { color: var(--text-muted); }
+.perm-roles dd { margin: 0; font-weight: 600; }
+.perm-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+.perm-metrics > div { padding: 10px 12px; border-left: 2px solid var(--border-strong); }
+.perm-metrics dt { font-size: 0.75rem; color: var(--text-secondary); }
+.perm-metrics dd { margin: 6px 0 0; font-size: 1.375rem; line-height: 1.4; font-weight: 700; font-variant-numeric: tabular-nums; }
+.perm-metrics dd span { font-size: 0.6875rem; font-weight: 500; color: var(--text-secondary); }
+.perm-metrics > div:last-child dd span { display: block; }
+.perm-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.perm-search-field { flex: 1; min-width: min(220px, 100%); }
+.perm-search { width: 100%; min-height: 44px; padding: 8px 10px; font-size: 0.8125rem; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text-primary); }
+.perm-toggle { min-height: 44px; font-size: 0.75rem; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.perm-toggle input { width: 18px; height: 18px; accent-color: var(--accent-1); }
+.perm-summary { margin: 0 auto 0 0; font-size: 0.75rem; color: var(--text-secondary); }
+.perm-summary.dirty, .perm-state strong { color: var(--accent-1); font-weight: 600; }
+.perm-reset, .perm-clear { min-height: 40px; padding: 5px 9px; font-size: 0.75rem; cursor: pointer; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: transparent; color: var(--text-secondary); }
+.perm-clear { border: 0; color: var(--accent-1); text-decoration: underline; text-underline-offset: 3px; }
+.perm-reset:hover, .perm-clear:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.perm-results-count { display: flex; align-items: center; flex-wrap: wrap; min-height: 40px; margin: 4px 0; font-size: 0.75rem; color: var(--text-muted); }
 .perm-empty { padding: 20px 0; text-align: center; font-size: 0.8125rem; }
-
-/* 分组：默认收起，点标题展开 */
-.perm-group { margin-bottom: 6px; }
-.perm-group-head {
-  width: 100%; display: flex; align-items: center; gap: 8px;
-  padding: 9px 10px; cursor: pointer; text-align: left;
-  border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--bg-input); color: var(--text-primary);
-  font-size: 0.875rem; font-weight: 600;
-  transition: background 0.2s var(--ease), border-color 0.2s var(--ease);
-}
+.perm-error { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--danger); border-radius: var(--radius-sm); color: var(--text-primary); background: var(--danger-fill); font-size: 0.8125rem; }
+.perm-error p { margin: 0 0 8px; }
+.perm-notice { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 0.8125rem; line-height: 1.7; }
+.perm-group { margin-bottom: 8px; }
+.perm-group-title { margin: 0; font-size: inherit; }
+.perm-group-head { width: 100%; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 10px; cursor: pointer; text-align: left; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-primary); font-size: 0.875rem; font-weight: 600; transition: background 0.2s var(--ease), border-color 0.2s var(--ease); }
 .perm-group-head:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
 .perm-caret { flex-shrink: 0; transition: transform 0.2s var(--ease); }
 .perm-caret.open { transform: rotate(90deg); }
 .perm-group-name { flex: 1; }
-.perm-group-count {
-  font-size: 0.6875rem; font-weight: 500; color: var(--text-muted);
-  padding: 1px 7px; border-radius: var(--radius-pill); background: var(--bg-card-hover);
-}
-.perm-group-changed {
-  font-size: 0.6875rem; font-weight: 600; color: #fff;
-  padding: 1px 7px; border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--accent-1) 70%, transparent);
-}
+.perm-group-count, .perm-group-changed { font-size: 0.6875rem; font-weight: 500; color: var(--text-secondary); padding: 2px 7px; border-radius: var(--radius-pill); background: var(--bg-card-hover); }
+.perm-group-changed { font-weight: 600; color: var(--accent-1); }
 .perm-group-body { padding: 2px 4px 6px; }
-
-.perm-row {
-  display: flex; justify-content: space-between; align-items: center;
-  gap: 12px; padding: 8px 6px;
-}
+.perm-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 6px; }
 .perm-row + .perm-row { border-top: 1px solid var(--border); }
-.perm-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.perm-label { font-size: 0.875rem; }
-.perm-key { font-size: 0.6875rem; color: var(--text-muted); background: var(--bg-input); padding: 1px 5px; border-radius: 3px; }
-
-/* 三态分段控件。比三个 radio 紧凑，选中态用填充色而不是描边，
-   授予/拒绝各自带语义色，扫一眼就能看出哪些被改过。 */
-.seg {
-  display: inline-flex; flex-shrink: 0; overflow: hidden;
-  border-radius: var(--radius-pill); border: 1px solid var(--border-strong);
-  background: var(--bg-input);
-}
-.seg-btn {
-  border: none; background: transparent; cursor: pointer;
-  padding: 5px 12px; font-size: 0.75rem; line-height: 1.3;
-  color: var(--text-secondary); white-space: nowrap;
-  display: inline-flex; align-items: baseline; gap: 3px;
-  transition: background 0.15s var(--ease), color 0.15s var(--ease);
-}
+.perm-row-pending { box-shadow: inset 2px 0 0 var(--accent-1); padding-left: 10px; }
+.perm-name { min-width: 0; overflow-wrap: anywhere; }
+.perm-label-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.perm-label { font-size: 0.875rem; font-weight: 500; }
+.perm-key { font-size: 0.6875rem; color: var(--text-muted); }
+.perm-description, .perm-state { margin: 5px 0 0; font-size: 0.75rem; line-height: 1.6; color: var(--text-secondary); }
+.perm-state { font-size: 0.6875rem; }
+.perm-badge { font-size: 0.625rem; padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text-secondary); }
+.perm-risk-high { border-color: var(--accent-1); color: var(--text-primary); }
+/* 原生 radio 保留方向键、选中态与分组语义，视觉仍沿用三态分段控件。 */
+.seg { display: inline-flex; flex-shrink: 0; min-width: 0; margin: 0; padding: 0; overflow: hidden; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--bg-input); }
+.seg-btn { position: relative; border: none; background: transparent; cursor: pointer; padding: 8px 14px; font-size: 0.75rem; line-height: 1.3; color: var(--text-secondary); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; transition: background 0.15s var(--ease), color 0.15s var(--ease); }
 .seg-btn + .seg-btn { border-left: 1px solid var(--border); }
-.seg-btn small { font-size: 0.625rem; opacity: 0.65; }
 .seg-btn:hover:not(.active) { background: var(--bg-card-hover); color: var(--text-primary); }
-.seg-btn.active { color: #fff; font-weight: 600; background: rgba(140, 140, 160, 0.55); }
-.seg-btn.seg-grant.active { background: var(--success-fill); }
-.seg-btn.seg-deny.active { background: var(--danger-fill); }
-
+.seg-btn.active { color: var(--text-primary); font-weight: 700; background: var(--bg-card-hover); box-shadow: inset 0 -3px 0 var(--text-secondary); }
+.seg-btn.seg-grant.active { background: var(--success-fill); box-shadow: inset 0 -3px 0 var(--success, var(--accent-1)); }
+.seg-btn.seg-deny.active { background: var(--danger-fill); box-shadow: inset 0 -3px 0 var(--danger); }
+.seg-btn:focus-within { z-index: 1; outline: 2px solid var(--accent-1); outline-offset: -4px; }
+.seg:disabled .seg-btn { cursor: wait; opacity: 0.65; }
+.perm-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.perm-modal button:focus-visible, .perm-search:focus-visible, .perm-toggle input:focus-visible { outline: 2px solid var(--accent-1); outline-offset: 3px; }
+.perm-modal .close-btn { min-width: 44px; min-height: 44px; }
+.perm-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.perm-actions .btn { min-height: 44px; }
 @media (max-width: 640px) {
+  .modal.perm-modal { width: 100%; max-height: calc(100dvh - 24px); }
+  .perm-scope-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .perm-metrics { gap: 4px; }
+  .perm-metrics > div { padding: 8px 6px; }
+  .perm-metrics dt { font-size: 0.6875rem; }
   .perm-row { align-items: flex-start; flex-direction: column; gap: 8px; }
   .seg { width: 100%; }
-  .seg-btn { flex: 1; justify-content: center; }
+  .seg-btn { flex: 1; }
   .perm-toolbar { gap: 8px; }
+  .perm-search-field { flex-basis: 100%; }
+  .perm-actions .perm-summary { width: 100%; }
+  .perm-actions .btn { flex: 1; padding-left: 8px; padding-right: 8px; }
 }
 
 /* ===== 数据库管理面板 ===== */

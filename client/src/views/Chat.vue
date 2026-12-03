@@ -16,6 +16,10 @@ import LoadingState from '../components/LoadingState.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
 import WallSelect from '../components/WallSelect.vue'
 
+const props = defineProps({
+  embedded: { type: Boolean, default: false },
+  activeUserId: { type: [String, Number], default: '' },
+})
 const router = useRouter()
 const toast = useToast()
 const userStore = useUserStore()
@@ -102,7 +106,8 @@ async function loadConversations(append = false, silent = false) {
   }
 }
 const sortedFriends = computed(() => {
-  const list = [...friends.value]
+  const keyword = query.value.trim().toLocaleLowerCase()
+  const list = friends.value.filter(friend => !keyword || (friend.friend_nickname || '').toLocaleLowerCase().includes(keyword))
   if (sortBy.value === 'name') list.sort((a, b) => (a.friend_nickname || '').localeCompare(b.friend_nickname || '', 'zh-CN'))
   else list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
   return list
@@ -165,7 +170,7 @@ function openChat(friendId) {
   if (!Number.isSafeInteger(id) || id <= 0) return
   openedAt.value = Object.fromEntries(Object.entries({ ...openedAt.value, [id]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 100))
   try { if (userStore.user?.id) globalThis.sessionStorage?.setItem(openedStorageKey(), JSON.stringify(openedAt.value)) } catch {}
-  router.push('/chat/' + id)
+  if (String(props.activeUserId) !== String(id)) router.push('/chat/' + id)
 }
 const polling = useVisiblePolling(() => Promise.all([
   loading.value ? loadFriends() : undefined,
@@ -183,13 +188,16 @@ function resetContext() {
   restoreOpened(); polling.refresh()
 }
 watch(() => [wallStore.currentWallId, userStore.sessionRevision, userStore.token], resetContext)
+watch(() => props.activeUserId, () => { if (polling.isActive.value) loadConversations(false, true) })
+defineExpose({ refresh: () => loadConversations(false, true) })
 onMounted(restoreOpened)
 onBeforeUnmount(() => { disposed = true; scope.dispose() })
 </script>
 
 <template>
-  <div class="chat-page" :class="{ compact: dense }">
-    <header class="page-heading"><div><h1 class="glass page-title-surface">会话</h1><p class="text-muted">继续未完的对话，或和同学打个招呼</p></div><RouterLink class="btn btn-secondary btn-sm" to="/tree-hole/list"><Icon name="leaf" :size="16" />匿名树洞</RouterLink></header>
+  <div class="chat-page" :class="{ compact: dense, embedded }">
+    <aside class="conversation-sidebar" aria-label="会话与联系人">
+    <header class="page-heading"><div><h1>聊天<span v-if="unreadTotal" class="heading-count">{{ unreadTotal > 99 ? '99+' : unreadTotal }}</span></h1><p class="text-muted">校园里的每一份联系</p></div><RouterLink class="sidebar-icon" to="/tree-hole/list" aria-label="打开匿名树洞" title="匿名树洞"><Icon name="leaf" :size="20" /></RouterLink></header>
 
     <!-- 搜索好友 / 发现好友：各自是独立页面，这里只是入口 -->
     <div class="find-bar glass">
@@ -209,7 +217,7 @@ onBeforeUnmount(() => { disposed = true; scope.dispose() })
       <button :aria-pressed="activeTab === 'recent'" :class="{ active: activeTab === 'recent' }" @click="activeTab = 'recent'">最近会话 <span v-if="unreadTotal" class="unread-badge">{{ unreadTotal > 99 ? '99+' : unreadTotal }}</span></button>
       <button :aria-pressed="activeTab === 'friends'" :class="{ active: activeTab === 'friends' }" @click="activeTab = 'friends'">好友 <span v-if="pendingRequests.length" class="request-count">{{ pendingRequests.length }} 个请求</span></button>
     </div>
-    <section v-if="activeTab === 'recent'" aria-label="最近私聊会话" :aria-busy="summariesLoading || loadingMore">
+    <section v-if="activeTab === 'recent'" class="sidebar-content" aria-label="最近私聊会话" :aria-busy="summariesLoading || loadingMore">
       <div class="conversation-tools">
         <label class="conversation-search"><span>搜索最近会话</span><input v-model="query" type="search" maxlength="100" placeholder="姓名或最后一条消息" /></label>
         <label class="conversation-sort"><span>排序</span><WallSelect v-model="conversationSort" :options="[{ value: 'activity', label: '最近消息' }, { value: 'unread', label: '未读优先' }, { value: 'opened', label: '最近打开' }]" /></label>
@@ -221,7 +229,7 @@ onBeforeUnmount(() => { disposed = true; scope.dispose() })
       <div v-if="!summariesLoading && visibleConversations.length === 0 && !summariesError" class="empty-state"><Icon name="message" :size="32" /><p>{{ query.trim() ? '已加载的会话中没有匹配结果' : '还没有最近会话' }}</p><button v-if="!query.trim()" class="btn btn-secondary" @click="activeTab = 'friends'">从好友开始聊天</button></div>
       <ul v-if="!summariesLoading && visibleConversations.length" class="conversation-list">
         <li v-for="item in visibleConversations" :key="item.user_id">
-          <button class="conversation-row glass" :class="{ 'has-unread': Number(item.unread_count) > 0 }" :aria-label="'打开与' + (item.other_user?.nickname || '用户') + '的会话' + (item.unread_count ? '，' + item.unread_count + '条未读' : '')" @click="openChat(item.user_id)">
+          <button class="conversation-row" :class="{ 'has-unread': Number(item.unread_count) > 0, selected: String(activeUserId) === String(item.user_id) }" :aria-current="String(activeUserId) === String(item.user_id) ? 'true' : undefined" :aria-label="'打开与' + (item.other_user?.nickname || '用户') + '的会话' + (item.unread_count ? '，' + item.unread_count + '条未读' : '')" @click="openChat(item.user_id)">
             <AvatarIcon :src="item.other_user?.available === false ? '' : item.other_user?.avatar || ''" :name="item.other_user?.nickname || '用户'" size="lg" />
             <span class="conversation-body"><span class="conversation-top"><strong>{{ item.other_user?.nickname || '用户已不可用' }}</strong><time v-if="showTimestamps" class="text-muted">{{ timeAgo(item.last_time) }}</time></span><span class="conversation-bottom"><span class="conversation-preview"><span v-if="deliveryStatus(item)" class="delivery-state">{{ deliveryStatus(item) }} · </span>{{ lastMessageText(item) }}</span><span v-if="item.unread_count > 0" class="unread-badge">{{ item.unread_count > 99 ? '99+' : item.unread_count }}</span></span><span v-if="item.can_send === false" class="unavailable text-muted">当前无法发送消息，可查看历史</span></span>
           </button>
@@ -229,7 +237,8 @@ onBeforeUnmount(() => { disposed = true; scope.dispose() })
       </ul>
       <div v-if="hasMore && !summariesLoading" class="load-more"><button class="btn btn-secondary" :disabled="loadingMore" @click="loadConversations(true)"><LoadingIndicator v-if="loadingMore" :size="18" decorative />{{ loadingMore ? '正在加载…' : '加载更多会话' }}</button></div>
     </section>
-    <section v-else aria-label="好友与好友请求">
+    <section v-else class="sidebar-content" aria-label="好友与好友请求">
+    <label class="friend-search"><Icon name="search" :size="16" /><input v-model="query" type="search" maxlength="100" placeholder="搜索好友姓名" aria-label="搜索好友姓名" /></label>
     <LoadingState v-if="loading" label="正在加载好友…" />
 
     <p v-else-if="loadError" class="state-error" role="alert">{{ loadError }} <button class="btn btn-secondary btn-sm" @click="loadFriends">重试</button></p>
@@ -269,7 +278,7 @@ onBeforeUnmount(() => { disposed = true; scope.dispose() })
 
         <div v-if="sortedFriends.length === 0" class="empty-state">
           <div class="icon"><Icon name="users" :size="34" /></div>
-          <p>暂无好友</p>
+          <p>{{ query.trim() ? '没有找到匹配的好友' : '暂无好友' }}</p>
           <span class="text-muted">用上方的「搜索好友」或「发现好友」认识同学</span>
         </div>
 
@@ -277,11 +286,12 @@ onBeforeUnmount(() => { disposed = true; scope.dispose() })
           <div
             v-for="friend in sortedFriends"
             :key="friend.id"
-            class="friend-item glass"
+            class="friend-item"
+            :class="{ selected: String(activeUserId) === String(friend.friend_id) }"
           >
             <div class="friend-main" role="link" tabindex="0"
                  :aria-label="`和 ${friend.friend_nickname} 聊天`"
-                 @click="openChat(friend.friend_id)" @keydown.enter="openChat(friend.friend_id)">
+                 @click="openChat(friend.friend_id)" @keydown.enter="openChat(friend.friend_id)" @keydown.space.prevent="openChat(friend.friend_id)">
               <div class="friend-avatar">
                 <img v-if="friend.friend_avatar" :src="friend.friend_avatar" alt="" class="avatar-img" />
                 <span v-else>{{ (friend.friend_nickname || '?')[0] }}</span>
@@ -304,6 +314,16 @@ onBeforeUnmount(() => { disposed = true; scope.dispose() })
       </div>
     </template>
 
+    </section>
+
+    </aside>
+    <section v-if="!embedded" class="chat-welcome" aria-label="开始聊天">
+      <div class="welcome-symbol"><Icon name="message" :size="40" /></div>
+      <span class="welcome-eyebrow">校园 · 会话</span>
+      <h2>让对话，自然发生</h2>
+      <p>从左侧选择一位同学，继续你们的对话。<br />问候、分享，或者只是聊聊今天。</p>
+      <button type="button" class="btn btn-primary" @click="activeTab = 'friends'"><Icon name="users" :size="17" />找好友聊聊</button>
+      <div class="welcome-features"><span><Icon name="reply" :size="15" />引用消息</span><span><Icon name="search" :size="15" />记录搜索</span><span><Icon name="edit" :size="15" />自动保存草稿</span></div>
     </section>
 
     <!-- 删除好友确认 -->
@@ -580,4 +600,71 @@ h2 { font-size: 1.5rem; margin-bottom: 20px; }
 .conversation-top strong { flex: 1; min-width: 0; }
 .conversation-preview { display: block; flex: 1; min-width: 0; }
 .conversation-row.has-unread .conversation-preview { color: var(--text-primary); }
+/* 固定会话栏与独立内容区，保持聊天软件的连续空间。 */
+.chat-page { display: grid; grid-template-columns: minmax(290px, 350px) minmax(0, 1fr); width: 100%; max-width: none; height: 100%; min-height: 0; margin: 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--surface-card-solid); box-shadow: var(--shadow-lg); animation: none; }
+.chat-page.embedded { display: flex; border: 0; border-right: 1px solid var(--border); border-radius: 0; box-shadow: none; }
+.conversation-sidebar { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 0; background: color-mix(in srgb, var(--surface-raised) 60%, var(--surface-card-solid)); overflow: hidden; }
+.page-heading { flex-shrink: 0; flex-wrap: nowrap; gap: 12px; padding: 23px 20px 17px; margin: 0; }
+.page-heading h1 { display: flex; align-items: center; gap: 9px; margin: 0 0 4px; font-size: 1.375rem; letter-spacing: -.03em; }
+.page-heading p { margin: 0; font-size: .75rem; }
+.heading-count { font-size: .6875rem; min-width: 20px; padding: 3px 6px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--text-link); text-align: center; }
+.sidebar-icon { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.sidebar-icon:hover { background: var(--accent-soft); color: var(--text-link); }
+.find-bar { flex-shrink: 0; gap: 4px; padding: 0 16px; margin: 0 0 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+.find-entry { justify-content: center; gap: 6px; padding: 9px 6px; background: var(--bg-card); border: 1px solid var(--border); font-size: .75rem; }
+.find-entry .entry-arrow { display: none; }
+.view-tabs { flex-shrink: 0; flex-wrap: nowrap; gap: 0; padding: 0 16px; margin: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+.view-tabs button { flex: 1; justify-content: center; min-height: 44px; padding: 10px 4px; border-radius: 0; border-bottom: 2px solid transparent; font-size: .8125rem; }
+.view-tabs button.active { border-bottom-color: var(--accent-1); background: transparent; }
+.request-count { font-size: .6875rem; }
+.sidebar-content { flex: 1; min-height: 0; padding: 14px 10px 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.conversation-tools { gap: 8px; padding: 0 4px; }
+.conversation-tools label { gap: 5px; font-size: .6875rem; }
+.conversation-search { flex: 1 1 100%; }
+.conversation-sort { flex: 1 1 9rem; }
+.conversation-tools input { min-height: 40px; padding: 8px 10px; font-size: .8125rem; }
+.conversation-tools > .btn { min-height: 40px; padding: 8px 12px; font-size: .75rem; }
+.search-note { margin: 9px 5px 12px; font-size: .6875rem; }
+.conversation-list { gap: 3px; margin: 0; }
+.conversation-row, .compact .conversation-row { gap: 10px; min-height: 80px; padding: 13px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; box-shadow: none; }
+.compact .conversation-row { min-height: 68px; padding-block: 8px; }
+.conversation-row.has-unread { background: var(--accent-soft); border-color: transparent; box-shadow: none; }
+.conversation-row.selected { background: color-mix(in srgb, var(--accent-1) 16%, var(--surface-raised)); border-color: var(--accent-line); box-shadow: inset 3px 0 0 var(--accent-1); }
+.conversation-body { gap: 5px; }
+.conversation-top, .conversation-bottom { gap: 7px; flex-wrap: nowrap; }
+.conversation-top strong { font-size: .875rem; }
+.conversation-top time, .delivery-state, .unavailable { font-size: .6875rem; }
+.conversation-preview { font-size: .75rem; }
+.unread-badge { min-width: 18px; min-height: 18px; padding: 1px 5px; font-size: .625rem; }
+.friend-search { display: flex; align-items: center; gap: 8px; margin: 0 4px 16px; color: var(--text-muted); }
+.friend-search input { min-width: 0; width: 100%; min-height: 40px; font-size: .8125rem; }
+.section { margin-bottom: 18px; }
+.section h3 { margin: 0; font-size: .8125rem; }
+.section-header { margin: 0 5px 8px; }
+.friends-list, .requests-list { gap: 4px; }
+.friend-item { border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; }
+.friend-item.selected { background: var(--accent-soft); border-color: var(--accent-line); }
+.friend-main { gap: 9px; padding: 10px; }
+.friend-name { font-size: .875rem; }
+.friend-avatar { width: 38px; height: 38px; font-size: 1rem; }
+.chat-hint { font-size: .6875rem; }
+.friend-actions { gap: 4px; padding: 0 7px 5px; border: 0; }
+.action-btn { min-height: 32px; padding: 4px 7px; font-size: .6875rem; }
+.request-item { flex-wrap: wrap; gap: 8px; padding: 10px; border-radius: var(--radius-sm); box-shadow: none; }
+.request-info { gap: 8px; font-size: .8125rem; }
+.request-info > div:last-child { display: grid; gap: 3px; }
+.request-actions { margin-left: auto; }
+.request-actions .btn { padding: 6px 10px; }
+.chat-welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 40px 24px; border-left: 1px solid var(--border); background: linear-gradient(155deg, var(--accent-soft), transparent 65%); text-align: center; }
+.welcome-symbol { display: flex; align-items: center; justify-content: center; width: 88px; height: 88px; margin-bottom: 8px; border: 1px solid var(--accent-line); border-radius: 28px; background: var(--surface-raised); color: var(--text-link); box-shadow: var(--shadow-md); }
+.welcome-eyebrow { font-size: .6875rem; letter-spacing: .18em; color: var(--text-muted); }
+.chat-welcome h2 { margin: 0; font-size: clamp(1.4rem, 2.4vw, 2rem); font-weight: 600; letter-spacing: -.04em; }
+.chat-welcome p { margin: 0 0 8px; font-size: .875rem; color: var(--text-secondary); line-height: 1.9; }
+.welcome-features { display: flex; justify-content: center; flex-wrap: wrap; gap: 20px; margin-top: 32px; color: var(--text-muted); font-size: .6875rem; }
+.welcome-features span { display: inline-flex; align-items: center; gap: 5px; }
+.sidebar-content .empty-state { padding: 40px 10px; font-size: .8125rem; }
+.sidebar-content .empty-state p { font-size: .875rem; }
+.sidebar-content .state-error { padding: 10px; font-size: .75rem; }
+@media (max-width: 900px) { .chat-page { grid-template-columns: minmax(0, 1fr); border-radius: var(--radius-lg); } .chat-welcome { display: none; } .conversation-row { min-height: 78px; } .page-heading { padding-top: 18px; } .sidebar-content { padding-bottom: max(16px, var(--safe-area-bottom)); } }
+@media (prefers-reduced-motion: reduce) { .conversation-row { transition: none; } }
 </style>

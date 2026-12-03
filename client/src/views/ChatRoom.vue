@@ -9,6 +9,8 @@ import { useVisiblePolling } from '../composables/useVisiblePolling'
 import api from '../api'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import Icon from '../components/Icon.vue'
+import AvatarIcon from '../components/AvatarIcon.vue'
+import Chat from './Chat.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
 import LoadingState from '../components/LoadingState.vue'
 import PrivateChatComposer from '../components/chat-private/PrivateChatComposer.vue'
@@ -42,6 +44,10 @@ const historyDirection = ref('before')
 const messagesArea = ref(null)
 const chatRoot = ref(null)
 const composer = ref(null)
+const conversationList = ref(null)
+const sidebarMedia = window.matchMedia?.('(min-width: 901px)')
+const showConversationList = ref(sidebarMedia?.matches ?? true)
+function updateSidebar(event) { showConversationList.value = event.matches }
 const reportModal = ref(null)
 const menuRef = ref(null)
 const clearing = ref(false)
@@ -98,6 +104,10 @@ function authorName(msg) { return isMine(msg) ? '我' : (msg?.sender_nickname ||
 function formatTime(date) {
   const parsed = new Date(String(date || '').replace(' ', 'T'))
   return Number.isNaN(parsed.getTime()) ? '' : parsed.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+function messageDay(date) {
+  const parsed = new Date(String(date || '').replace(' ', 'T'))
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 function mergeMessages(previous, incoming) {
   const byId = new Map(previous.map(msg => [Number(msg.id), msg]))
@@ -220,6 +230,7 @@ async function loadMessages(silent = false) {
     }
     latestKnownId = Math.max(previousLatest, ...next.map(msg => Number(msg.id) || 0))
     loadError.value = ''
+    if (!silent) conversationList.value?.refresh()
     if (silent && nearBottom.value && !viewingContext.value) { await nextTick(); if (!disposed && epoch === conversationEpoch) scrollToBottom() }
   } catch (e) {
     if (!disposed && version === loadVersion && epoch === conversationEpoch && !controller.signal.aborted) loadError.value = e.response?.data?.error || '消息加载失败，请重试'
@@ -569,6 +580,7 @@ watch(() => userStore.user?.id, (id, previousId) => {
   else { conversationEpoch++; cancelLoads(); messages.value = []; outbox.value = []; newMessage.value = ''; replyTo.value = null }
 }, { flush: 'sync' })
 onMounted(async () => {
+  sidebarMedia?.addEventListener?.('change', updateSidebar)
   document.addEventListener('click', hideContextMenu)
   window.visualViewport?.addEventListener?.('resize', updateViewport)
   window.visualViewport?.addEventListener?.('scroll', updateViewport)
@@ -580,6 +592,7 @@ onBeforeUnmount(() => {
   disposed = true
   cancelLoads()
   clearTimeout(longPressTimer); clearTimeout(highlightTimer)
+  sidebarMedia?.removeEventListener?.('change', updateSidebar)
   document.removeEventListener('click', hideContextMenu)
   window.visualViewport?.removeEventListener?.('resize', updateViewport)
   window.visualViewport?.removeEventListener?.('scroll', updateViewport)
@@ -588,10 +601,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <div class="messenger-workspace">
+  <Chat v-if="showConversationList" ref="conversationList" embedded :active-user-id="route.params.id" />
   <section ref="chatRoot" class="chat-room" :class="'density-' + density" aria-label="私聊">
     <header class="chat-header glass">
       <button type="button" class="btn btn-secondary btn-sm back-button" @click="router.push('/chat')"><Icon name="chevron-left" :size="16" /><span>返回</span></button>
-      <div class="chat-heading"><h2>{{ chatUser ? chatName : '私聊' }}</h2><p>与同学保持联系</p></div>
+      <AvatarIcon class="header-avatar" :src="chatUser?.avatar || ''" :name="chatName" size="md" />
+      <div class="chat-heading"><h2>{{ chatUser ? chatName : '私聊' }}</h2><p>私信 · 与同学保持联系</p></div>
       <div class="header-actions">
         <button type="button" class="header-tool" aria-label="搜索聊天记录" :aria-expanded="showSearch" aria-controls="private-chat-search" @click="showSearch ? closeSearch() : showSearch = true"><Icon name="search" :size="18" /><span>搜索</span></button>
         <button type="button" class="header-tool" @click="openReportModal" aria-label="举报用户"><Icon name="flag" :size="17" /><span>举报</span></button>
@@ -628,7 +644,10 @@ onBeforeUnmount(() => {
         </div>
         <p v-if="historyError" class="inline-error" role="alert">{{ historyError }} <button type="button" class="text-action" @click="loadHistory(historyDirection)">重试</button></p>
         <div v-if="messages.length === 0 && !loading" class="empty-state"><Icon name="message" :size="30" /><h3>从一句问候开始</h3><p>在下方写下你的第一条消息</p></div>
-        <article v-for="msg in messages" :key="msg.id" :data-message-id="msg.id" tabindex="-1" class="message-item" :class="{ 'message-mine': isMine(msg), 'message-highlighted': highlightedId === Number(msg.id) }" :aria-label="authorName(msg) + '的消息'" @contextmenu="showContextMenu($event, msg)" @touchstart.passive="onTouchStart(msg)" @touchend="onTouchEnd" @touchmove="onTouchEnd" @touchcancel="onTouchEnd">
+        <template v-for="(msg, index) in messages" :key="msg.id">
+        <div v-if="index === 0 || messageDay(msg.created_at) !== messageDay(messages[index - 1].created_at)" class="message-date"><time>{{ messageDay(msg.created_at) }}</time></div>
+        <article :data-message-id="msg.id" tabindex="-1" class="message-item" :class="{ 'message-mine': isMine(msg), 'message-highlighted': highlightedId === Number(msg.id) }" :aria-label="authorName(msg) + '的消息'" @contextmenu="showContextMenu($event, msg)" @touchstart.passive="onTouchStart(msg)" @touchend="onTouchEnd" @touchmove="onTouchEnd" @touchcancel="onTouchEnd">
+          <AvatarIcon class="message-avatar" :src="isMine(msg) ? userStore.user?.avatar || '' : chatUser?.avatar || ''" :name="authorName(msg)" size="sm" />
           <div class="message-column">
             <span class="message-author">{{ authorName(msg) }}</span>
             <div class="message-bubble" :class="{ revoked: msg.is_revoked }">
@@ -644,6 +663,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </article>
+        </template>
         <div v-if="viewingContext && hasMoreAfter" class="history-actions"><button type="button" class="history-button" :disabled="historyLoading" @click="loadHistory('after')"><LoadingIndicator v-if="historyLoading" :size="18" decorative />{{ historyLoading ? '加载中…' : '加载后续消息' }}</button></div>
       </div>
       <div v-if="newMessagesCount || !nearBottom || viewingContext" class="latest-bar"><button type="button" class="latest-button" @click="returnToLatest"><Icon name="chevron-down" :size="16" />{{ newMessagesCount ? newMessagesCount + ' 条新消息，回到最新' : '回到最新消息' }}</button></div>
@@ -714,6 +734,7 @@ onBeforeUnmount(() => {
     <ConfirmModal :show="showRevokeConfirm" title="撤回消息" message="撤回后双方将看不到这条消息的内容，确定撤回吗？" confirm-text="撤回" @confirm="doRevokeMessage" @update:show="showRevokeConfirm = $event" />
     <ConfirmModal :show="showDeleteConfirm" title="删除我的记录" message="仅从你的记录中删除这条消息，对方仍能查看。此操作无法撤销。" confirm-text="仅为我删除" danger @confirm="doDeleteMessage" @update:show="showDeleteConfirm = $event" />
   </section>
+  </div>
 </template>
 
 <style scoped>
@@ -814,4 +835,44 @@ onBeforeUnmount(() => {
   .emoji-grid { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { .message-item { transition: none; } }
+.messenger-workspace { display: grid; grid-template-columns: minmax(290px, 350px) minmax(0, 1fr); width: 100%; height: 100%; min-height: 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--surface-card-solid); box-shadow: var(--shadow-lg); }
+.chat-room { position: relative; gap: 0; height: 100%; min-width: 0; padding-bottom: 0; background: color-mix(in srgb, var(--bg-deep) 28%, var(--surface-card-solid)); }
+.chat-header { gap: 10px; min-height: 83px; padding: 16px 24px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: var(--surface-card-solid); backdrop-filter: none; box-shadow: none; }
+.chat-heading h2 { font-size: 1rem; }
+.chat-heading p { margin-top: 4px; font-size: .6875rem; }
+.back-button { display: none; }
+.header-tool { color: var(--text-muted); }
+.messages-area { padding: 20px clamp(16px, 3vw, 36px) 12px; border: 0; border-radius: 0; background: transparent; backdrop-filter: none; box-shadow: none; }
+.chat-loading { margin: 24px; }
+.history-actions { padding-bottom: 12px; }
+.history-start { font-size: .6875rem; }
+.message-date { display: flex; justify-content: center; margin: 10px 0 24px; color: var(--text-muted); font-size: .6875rem; }
+.message-date time { padding: 4px 10px; border-radius: var(--radius-pill); background: var(--bg-card); }
+.message-item { align-items: flex-start; gap: 9px; margin-bottom: 10px; padding: 3px 0; }
+.message-mine { flex-direction: row-reverse; justify-content: flex-start; }
+.message-avatar { flex-shrink: 0; margin-top: 19px; }
+.message-column { max-width: min(calc(100% - 46px), 32rem); }
+.message-bubble { padding: 10px 14px; border-color: var(--border); border-radius: 3px 14px 14px 14px; background: var(--surface-raised); box-shadow: 0 1px 2px rgb(0 0 0 / 4%); }
+.message-mine .message-bubble { background: color-mix(in srgb, var(--accent-1) 18%, var(--surface-raised)); border-color: var(--accent-line); border-radius: 14px 3px 14px 14px; }
+.message-author { font-size: .6875rem; }
+.message-actions { margin-top: 1px; }
+.message-meta { padding-top: 4px; }
+.message-action { min-height: 28px; padding-block: 3px; font-size: .6875rem; }
+.search-panel { margin: 12px 16px 0; background: var(--surface-raised); backdrop-filter: none; box-shadow: none; }
+.context-banner { border-radius: 0; padding: 6px 20px; }
+.state-error { margin: 10px 16px 0; }
+.latest-bar { position: absolute; z-index: 2; bottom: 128px; inset-inline: 12px; pointer-events: none; }
+.latest-button { pointer-events: auto; box-shadow: var(--shadow-md); }
+.outbox { padding: 8px 16px; }
+.reply-bar { margin: 0; padding: 9px 20px; border-radius: 0; border-block: 1px solid var(--border); background: var(--surface-raised); backdrop-filter: none; box-shadow: none; }
+.emoji-picker { margin: 0; border-radius: 0; border-inline: 0; background: var(--surface-raised); backdrop-filter: none; box-shadow: none; }
+.chat-room :deep(.private-composer) { padding: 12px 20px max(12px, var(--safe-area-bottom)); border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface-card-solid); backdrop-filter: none; box-shadow: none; }
+.chat-room :deep(.composer-row) { align-items: flex-end; }
+.chat-room :deep(.composer-row textarea) { background: transparent; border-color: transparent; box-shadow: none; }
+.chat-room :deep(.composer-row textarea:focus) { border-color: var(--accent-line); }
+.chat-room :deep(.composer-help) { font-size: .6875rem; }
+@media (hover: hover) and (pointer: fine) { .message-actions { opacity: 0; pointer-events: none; } .message-item:hover .message-actions, .message-item:focus-within .message-actions { opacity: 1; pointer-events: auto; } }
+@media (max-width: 900px) { .messenger-workspace { grid-template-columns: minmax(0, 1fr); border-radius: var(--radius-lg); } .back-button { display: inline-flex; } .chat-header { min-height: 72px; padding: 12px; } .header-tool span { display: none; } .messages-area { padding-inline: 14px; } .chat-room :deep(.private-composer) { padding-inline: 10px; } }
+@media (max-width: 480px) { .chat-header { min-height: 64px; gap: 7px; padding: 8px; } .header-avatar { display: none; } .chat-heading h2 { font-size: .9375rem; } .back-button span { display: none; } .message-content { font-size: .875rem; } .message-avatar { display: none; } .message-column { max-width: 90%; } .header-actions { gap: 0; } .message-action { min-height: 36px; } }
+@media (max-height: 560px) { .chat-header { min-height: 52px; padding-block: 4px; } .message-avatar { margin-top: 0; } .chat-room :deep(.private-composer) { padding-block: 6px; } .latest-bar { bottom: 108px; } }
 </style>

@@ -41,7 +41,7 @@ const routes = [
   { path: '/vote/create', name: 'CreateVote', component: () => import('../views/CreateVote.vue'), meta: { auth: true, wall: true } },
   { path: '/vote/:id', name: 'VoteDetail', component: () => import('../views/VoteDetail.vue'), meta: { auth: true, wall: true } },
   { path: '/wall/manage', name: 'WallManage', component: () => import('../views/Admin.vue'), props: { wallMode: true }, meta: { auth: true, wall: true } },
-  { path: '/admin', name: 'Admin', component: () => import('../views/Admin.vue'), meta: { auth: true } },
+  { path: '/admin', name: 'Admin', component: () => import('../views/Admin.vue'), meta: { auth: true, admin: true } },
   { path: '/help/counseling', name: 'HelpCounseling', component: () => import('../views/HelpCounseling.vue'), meta: { auth: true, wall: true } },
   { path: '/help/report', name: 'ReportForm', component: () => import('../views/ReportForm.vue'), meta: { auth: true, wall: true } },
   { path: '/report/status/:code', name: 'ReportStatus', component: () => import('../views/ReportStatus.vue'), meta: { auth: true } },
@@ -99,8 +99,9 @@ router.beforeEach(async (to, from, next) => {
   if (to.meta.guest && userStore.isLoggedIn) {
     return next('/')
   }
-  if (to.meta.admin && !userStore.can('global.moderate')) {
-    return next('/')
+  if (to.meta.admin && !userStore.canAccessAdmin) {
+    // 仅有墙内权限的账号转入独立墙管理，保留旧链接中的面板定位。
+    return next({ path: '/wall/manage', query: to.query, replace: true })
   }
   // 需要校园墙上下文的页面：确保已加载墙列表且已选墙
   if (to.meta.wall && userStore.isLoggedIn) {

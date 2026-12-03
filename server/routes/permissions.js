@@ -2,6 +2,7 @@ const express = require('express');
 const { authRequired, requirePerm } = require('../middleware/auth');
 const {
   PERMISSIONS, GLOBAL_ROLE_PERMS, WALL_ROLE_PERMS,
+  PERMISSION_CATALOG_VERSION, summarizePermissions, permissionGroupStats,
   effectivePerms, loadOverrides, isKnownPerm, isWallPerm,
 } = require('../lib/permissions');
 
@@ -20,10 +21,17 @@ router.param('id', (req, res, next, raw) => {
 // 权限目录 + 各名号的默认集。前端拿它渲染勾选界面，
 // 并在切换名号时即时显示「这个名号自带哪些权限」。
 router.get('/catalog', authRequired, (req, res) => {
+  const permissions = PERMISSIONS;
+  const groups = permissionGroupStats();
+  const allPerms = Object.keys(permissions);
   res.json({
-    permissions: PERMISSIONS,
+    // Keep legacy fields and their shapes stable for existing clients.
+    permissions,
     globalRolePerms: GLOBAL_ROLE_PERMS,
     wallRolePerms: WALL_ROLE_PERMS,
+    catalogVersion: PERMISSION_CATALOG_VERSION,
+    groups,
+    summary: summarizePermissions(allPerms),
   });
 });
 
@@ -34,10 +42,24 @@ router.get('/me', authRequired, (req, res) => {
     "SELECT wall_id FROM wall_members WHERE user_id=? AND status='active'"
   ).all(req.user.id).map(r => r.wall_id);
 
+  const global = [...req.permsFor(0)];
   const byWall = {};
-  for (const w of walls) byWall[w] = [...req.permsFor(w)];
+  const wallSummaries = {};
+  for (const w of walls) {
+    byWall[w] = [...req.permsFor(w)];
+    wallSummaries[w] = summarizePermissions(byWall[w]);
+  }
 
-  res.json({ global: [...req.permsFor(0)], walls: byWall });
+  // The original global/walls arrays stay unchanged; metadata is additive.
+  res.json({
+    global,
+    walls: byWall,
+    metadata: {
+      catalogVersion: PERMISSION_CATALOG_VERSION,
+      global: summarizePermissions(global),
+      walls: wallSummaries,
+    },
+  });
 });
 
 // 查看某人在某作用域下的权限：有效集合 + 名号带来的默认集 + 显式覆盖项。

@@ -24,6 +24,12 @@ export const useUserStore = defineStore('user', () => {
   let authRequest = 0
   const isLoggedIn = computed(() => !!token.value)
   const globalPerms = computed(() => new Set(perms.value.global || []))
+  // 管理入口与路由使用同一组能力，不以角色名或单一审核权限代替授权。
+  const canAccessAdmin = computed(() => [
+    'global.moderate', 'global.dashboard', 'global.user.manage', 'global.report.handle',
+    'global.wall.approve', 'global.wall.manage', 'global.bug.handle',
+    'global.permission.manage', 'global.db.manage', 'global.announcement',
+  ].some(permission => globalPerms.value.has(permission)))
   const roleLabel = computed(() => ({ super_admin: '超级管理员', admin: '全局管理员', user: '普通用户' })[user.value?.role] || '')
 
   onScopeDispose(subscribeSessionChange(event => {
@@ -146,7 +152,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   return {
-    token, user, perms, isLoggedIn, roleLabel, sessionRevision, restoreError,
+    token, user, perms, isLoggedIn, roleLabel, canAccessAdmin, sessionRevision, restoreError,
     can, canInWall, fetchPermissions, acceptSession,
     login, register, fetchUser, updateProfile, updateAvatar, changePassword, logout,
   }
